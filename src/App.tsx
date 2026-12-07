@@ -15,7 +15,7 @@ import {
 } from './services/firebase/firestoreService';
 import { Button } from './components/ui/Button';
 import type { Session, Patient, RateReadjustment, PatientSupervision } from './types';
-import { LayoutDashboard, Users, Landmark, Plus, Eye, EyeOff, LogOut } from 'lucide-react';
+import { LayoutDashboard, Users, Landmark, ClipboardCheck, Plus, Eye, EyeOff, LogOut } from 'lucide-react';
 import {
   GoogleAuthProvider,
   signInWithPopup,
@@ -35,21 +35,24 @@ import { DashboardTab } from './components/dashboard/DashboardTab';
 import { PatientsTab } from './components/patients/PatientsTab';
 import { PatientDashboard } from './components/patients/PatientDashboard';
 import { TransfersTab } from './components/transfers/TransfersTab';
+import { SupervisionTab } from './components/supervision/SupervisionTab';
 import { ConfirmModal } from './components/ui/ConfirmModal';
 import {
   INTEGRANDO_SER_CUTOFF_DATE,
   isDateFromDecember2026Onwards,
   isPeriodFromDecember2026Onwards,
   getEffectivePatientOrigin,
-  getEffectiveSessionPatientType
+  getEffectiveSessionPatientType,
+  getLatestActiveReadjustmentRate,
+  getEffectivePatientRateForDate
 } from './utils/patientOrigin';
 
 
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'patients' | 'sessions' | 'transfers'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'patients' | 'sessions' | 'transfers' | 'supervision'>(() => {
     const saved = localStorage.getItem('active_tab') as any;
-    return (saved && ['dashboard', 'patients', 'sessions', 'transfers'].includes(saved)) ? saved : 'dashboard';
+    return (saved && ['dashboard', 'patients', 'sessions', 'transfers', 'supervision'].includes(saved)) ? saved : 'dashboard';
   });
 
   const [hideValues, setHideValues] = useState<boolean>(() => {
@@ -696,8 +699,24 @@ export default function App() {
   const handleUpdatePatientReadjustments = async (readjustments: RateReadjustment[]) => {
     if (!selectedPatientForDashboard?.id) return;
     try {
-      await updatePatient(selectedPatientForDashboard.id, { rateReadjustments: readjustments });
-      setSelectedPatientForDashboard(prev => prev ? { ...prev, rateReadjustments: readjustments } : null);
+      const now = new Date();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const latestActiveRate = getLatestActiveReadjustmentRate(readjustments, todayIso);
+      const nextDefaultRate =
+        latestActiveRate !== null
+          ? latestActiveRate
+          : (selectedPatientForDashboard.initialRate !== undefined
+              ? selectedPatientForDashboard.initialRate
+              : selectedPatientForDashboard.defaultRate);
+
+      const updates: Partial<Patient> = {
+        rateReadjustments: readjustments,
+        defaultRate: nextDefaultRate
+      };
+
+      await updatePatient(selectedPatientForDashboard.id, updates);
+      setSelectedPatientForDashboard(prev => prev ? { ...prev, ...updates } : null);
+      setGeneralDefaultRate(nextDefaultRate);
       loadPatientsData();
     } catch (err: any) {
       setErrorMsg("Erro ao atualizar histórico de reajustes: " + err.message);
@@ -714,6 +733,72 @@ export default function App() {
     } catch (err: any) {
       setErrorMsg("Erro ao atualizar histórico de supervisões: " + err.message);
       throw err;
+    }
+  };
+
+  const handleAddSupervisionForPatient = async (patientId: string, date: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    const newEntry: PatientSupervision = {
+      id: Date.now().toString(),
+      date
+    };
+    const updatedSupervisions = [...(targetPatient.supervisions || []), newEntry];
+
+    try {
+      await updatePatient(patientId, { supervisions: updatedSupervisions });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, supervisions: updatedSupervisions } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, supervisions: updatedSupervisions } : prev
+      );
+      showToast(`Supervisão de ${targetPatient.name} registrada com sucesso!`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao registrar supervisão: " + err.message);
+      throw err;
+    }
+  };
+
+  const handleMarkSupervisionSuggested = useCallback(async (patientIds: string[], monthKey: string) => {
+    const toUpdate = patientIds.filter(id => {
+      const p = patients.find(pat => pat.id === id);
+      return p && p.lastSuggestedSupervisionMonth !== monthKey;
+    });
+    if (toUpdate.length === 0) return;
+
+    setPatients(prev =>
+      prev.map(p => (p.id && toUpdate.includes(p.id) ? { ...p, lastSuggestedSupervisionMonth: monthKey } : p))
+    );
+    setSelectedPatientForDashboard(prev =>
+      prev && prev.id && toUpdate.includes(prev.id)
+        ? { ...prev, lastSuggestedSupervisionMonth: monthKey }
+        : prev
+    );
+    Promise.all(
+      toUpdate.map(id => updatePatient(id, { lastSuggestedSupervisionMonth: monthKey }))
+    ).catch(() => {});
+  }, [patients]);
+
+  const handleAckReadjustmentReminder = async (patientId: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    try {
+      await updatePatient(patientId, { readjustmentReminderAckDate: todayIso });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, readjustmentReminderAckDate: todayIso } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, readjustmentReminderAckDate: todayIso } : prev
+      );
+      showToast(`Lembrete de reajuste de ${targetPatient.name} reiniciado para 1 ano.`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao atualizar lembrete de reajuste: " + err.message);
     }
   };
 
@@ -948,11 +1033,11 @@ export default function App() {
         duration: 1.0,
         modality: firstPat?.format || 'online',
         patientType: firstPat ? getEffectivePatientOrigin(firstPat, isDateFromDecember2026Onwards(defaultDate)) : 'particular',
-        sessionValue: firstPat?.defaultRate || 150,
+        sessionValue: firstPat ? getEffectivePatientRateForDate(firstPat, defaultDate) : 150,
         isPaid: false,
         isPackage: false,
-        packageTotalSessions: firstPat?.packageSize || 4,
-        packageSessionIndex: 1
+        packageTotalSessions: undefined,
+        packageSessionIndex: undefined
       });
     }
     setShowSessionModal(true);
@@ -966,7 +1051,7 @@ export default function App() {
       patientName: name,
       modality: matched ? matched.format : 'online',
       patientType: matched ? getEffectivePatientOrigin(matched, isDateFromDecember2026Onwards(prev.date)) : 'particular',
-      sessionValue: matched ? matched.defaultRate : 150
+      sessionValue: matched ? getEffectivePatientRateForDate(matched, prev.date) : 150
     }));
   };
 
@@ -2007,14 +2092,17 @@ export default function App() {
       <div className="container">
         {/* Sistema de Abas (Tabs) */}
             <nav className="tab-navigation">
-              <button className={`tab-btn ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => setActiveTab('dashboard')} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <button className={`tab-btn ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => { setSelectedPatientForDashboard(null); setActiveTab('dashboard'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
                 <LayoutDashboard size={16} /> Dashboard
               </button>
-              <button className={`tab-btn ${activeTab === 'patients' ? 'active' : ''}`} onClick={() => setActiveTab('patients')} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <button className={`tab-btn ${activeTab === 'patients' ? 'active' : ''}`} onClick={() => { setSelectedPatientForDashboard(null); setActiveTab('patients'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
                 <Users size={16} /> Analisandos ({patients.length})
               </button>
-              <button className={`tab-btn ${activeTab === 'transfers' ? 'active' : ''}`} onClick={() => setActiveTab('transfers')} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <button className={`tab-btn ${activeTab === 'transfers' ? 'active' : ''}`} onClick={() => { setSelectedPatientForDashboard(null); setActiveTab('transfers'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
                 <Landmark size={16} /> Repasses
+              </button>
+              <button className={`tab-btn ${activeTab === 'supervision' ? 'active' : ''}`} onClick={() => { setSelectedPatientForDashboard(null); setActiveTab('supervision'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                <ClipboardCheck size={16} /> Supervisão
               </button>
             </nav>
 
@@ -2052,6 +2140,7 @@ export default function App() {
                   salaryMonth={salaryMonth}
                   selectedYear={selectedYear}
                   sessions={allSessions}
+                  onAckReadjustmentReminder={handleAckReadjustmentReminder}
                   onSelectPatientByName={(name) => {
                     const pat = patients.find(p => p.name === name);
                     if (pat) {
@@ -2156,6 +2245,28 @@ export default function App() {
                   supervisionWeeks={supervisionWeeks}
                   onToggleSupervisionPaid={handleToggleSupervisionPaid}
                   onToggleSupervisionCancelled={handleToggleSupervisionCancelled}
+                />
+              </div>
+            )}
+
+            {/* ABA 4: SUPERVISÃO */}
+            {activeTab === 'supervision' && (
+              <div key="supervision" className="tab-content-fade">
+                <SupervisionTab
+                  hideValues={hideValues}
+                  patients={patients}
+                  sessions={allSessions}
+                  selectedYear={selectedYear}
+                  selectedMonth={selectedMonth}
+                  onAddSupervisionForPatient={handleAddSupervisionForPatient}
+                  onMarkSupervisionSuggested={handleMarkSupervisionSuggested}
+                  onSelectPatientByName={(name) => {
+                    const pat = patients.find(p => p.name === name);
+                    if (pat) {
+                      setSelectedPatientForDashboard(pat);
+                      setActiveTab('patients');
+                    }
+                  }}
                 />
               </div>
             )}

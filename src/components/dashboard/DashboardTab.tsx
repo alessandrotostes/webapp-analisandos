@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card } from '../ui/Card';
 import type { Session, Patient } from '../../types';
 import {
@@ -35,6 +35,7 @@ interface DashboardTabProps {
   selectedYear: number;
   sessions?: Session[];
   onSelectPatientByName?: (name: string) => void;
+  onAckReadjustmentReminder?: (patientId: string) => Promise<void> | void;
 }
 
 export function DashboardTab({
@@ -61,12 +62,34 @@ export function DashboardTab({
   selectedYear,
   sessions = [],
   onSelectPatientByName,
+  onAckReadjustmentReminder,
 }: DashboardTabProps) {
   const [showZenklubModal, setShowZenklubModal] = useState(false);
   const [showInvestimentosModal, setShowInvestimentosModal] = useState(false);
   const [showReceitaModal, setShowReceitaModal] = useState(false);
   const [showPrevistaModal, setShowPrevistaModal] = useState(false);
   const [showPendenteModal, setShowPendenteModal] = useState(false);
+
+  useEffect(() => {
+    const anyModalOpen =
+      showZenklubModal ||
+      showInvestimentosModal ||
+      showReceitaModal ||
+      showPrevistaModal ||
+      showPendenteModal;
+    if (!anyModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowZenklubModal(false);
+        setShowInvestimentosModal(false);
+        setShowReceitaModal(false);
+        setShowPrevistaModal(false);
+        setShowPendenteModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showZenklubModal, showInvestimentosModal, showReceitaModal, showPrevistaModal, showPendenteModal]);
 
   const isPatientClickable = (name: string) => patients.some(p => p.name === name);
 
@@ -754,15 +777,22 @@ export function DashboardTab({
                   firstSession = pSessions[0]?.date || '';
                 }
 
-                const referenceDate = lastReadj ? lastReadj.date : firstSession;
+                const baseReferenceDate = lastReadj ? lastReadj.date : firstSession;
+                const referenceDate =
+                  p.readjustmentReminderAckDate &&
+                  (!baseReferenceDate || p.readjustmentReminderAckDate > baseReferenceDate)
+                    ? p.readjustmentReminderAckDate
+                    : baseReferenceDate;
                 const isOneYearOrMore =
                   !!referenceDate && referenceDate <= oneYearAgoStr;
 
                 return {
                   id: p.id || p.name,
+                  patientId: p.id,
                   name: p.name,
                   currentRate: p.defaultRate,
                   lastReadjustmentDate: lastReadj ? lastReadj.date : null,
+                  firstSessionDate: firstSession,
                   referenceDate,
                   isOneYearOrMore,
                 };
@@ -859,11 +889,34 @@ export function DashboardTab({
                         }}
                       >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-                          {renderPatientLink(item.name, { fontSize: '0.85rem' })}
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            {renderPatientLink(item.name, { fontSize: '0.85rem' })}
+                            {onAckReadjustmentReminder && item.patientId && (
+                              <button
+                                type="button"
+                                onClick={() => onAckReadjustmentReminder(item.patientId!)}
+                                title="Retirar da lista e lembrar novamente daqui a 1 ano"
+                                style={{
+                                  background: 'rgba(16, 185, 129, 0.14)',
+                                  border: '1px solid rgba(16, 185, 129, 0.4)',
+                                  color: 'var(--accent-success)',
+                                  borderRadius: '5px',
+                                  padding: '0.1rem 0.45rem',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  textTransform: 'uppercase',
+                                  fontFamily: 'inherit',
+                                }}
+                              >
+                                OK
+                              </button>
+                            )}
+                          </div>
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                             {item.lastReadjustmentDate
                               ? `Último reajuste: ${fmtDateBr(item.lastReadjustmentDate)}`
-                              : `Sem reajuste (1ª sessão: ${fmtDateBr(item.referenceDate)})`}
+                              : `Sem reajuste (1ª sessão: ${fmtDateBr(item.firstSessionDate || item.referenceDate)})`}
                           </span>
                         </div>
                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -916,10 +969,14 @@ export function DashboardTab({
 
             const zenklubPats = patients.filter(p => p.origin === 'zenklub');
             const zenklubNames = new Set(zenklubPats.map(p => p.name));
+            const nowDate = new Date();
+            const currentYearNum = nowDate.getFullYear();
+            const currentMonthNum = nowDate.getMonth() + 1;
 
             const monthlyStats = monthsInfo.map((m, idx) => {
               const mPrefix = `${selectedYear}-${m.num}`;
               const isOctOrAfter = selectedYear > 2026 || (selectedYear === 2026 && idx + 1 >= 10);
+              const isCurrentMonth = selectedYear === currentYearNum && idx + 1 === currentMonthNum;
 
               const validMonthSessions = (sessions || []).filter(s => {
                 if (!s.date || !s.date.startsWith(mPrefix)) return false;
@@ -927,6 +984,11 @@ export function DashboardTab({
               });
 
               const uniquePatients = new Set(validMonthSessions.map(s => s.patientName));
+              if (isCurrentMonth) {
+                patients
+                  .filter(p => p.status === 'active')
+                  .forEach(p => uniquePatients.add(p.name));
+              }
               const patientsCount = uniquePatients.size;
 
               const nonZenklubValidSessions = validMonthSessions.filter(s => {

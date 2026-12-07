@@ -1,4 +1,4 @@
-import type { Patient, Session } from '../types';
+import type { Patient, RateReadjustment, Session } from '../types';
 
 export const INTEGRANDO_SER_CUTOFF_DATE = '2026-12-01';
 
@@ -73,4 +73,35 @@ export function getEffectiveSessionPatientType(
     return 'social_clinic';
   }
   return rawType;
+}
+
+export function getLatestActiveReadjustmentRate(
+  readjustments: RateReadjustment[] | undefined,
+  referenceDateStr: string
+): number | null {
+  if (!readjustments || readjustments.length === 0 || !referenceDateStr) return null;
+  const applicable = readjustments
+    .filter(r => !!r.date && r.date <= referenceDateStr && Number.isFinite(r.value))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return applicable.length > 0 ? applicable[0].value : null;
+}
+
+export function getEffectivePatientRateForDate(
+  patient: Patient | undefined,
+  dateStr?: string
+): number {
+  if (!patient) return 150;
+  const targetDate = dateStr || new Date().toISOString().split('T')[0];
+  const readjustments = patient.rateReadjustments || [];
+  if (readjustments.length === 0) {
+    return patient.defaultRate;
+  }
+
+  const activeRate = getLatestActiveReadjustmentRate(readjustments, targetDate);
+  if (activeRate !== null) {
+    return activeRate;
+  }
+
+  // Data anterior a todos os reajustes cadastrados: usa o valor inicial (se houver) ou defaultRate
+  return patient.initialRate !== undefined ? patient.initialRate : patient.defaultRate;
 }
