@@ -10,6 +10,7 @@ interface PatientModalProps {
   setPatientForm: React.Dispatch<React.SetStateAction<Partial<Patient>>>;
   isEditing: boolean;
   isSaving?: boolean;
+  isFromDecember2026Onwards?: boolean;
 }
 
 export function PatientModal({
@@ -19,7 +20,8 @@ export function PatientModal({
   patientForm,
   setPatientForm,
   isEditing,
-  isSaving = false
+  isSaving = false,
+  isFromDecember2026Onwards = false
 }: PatientModalProps) {
   if (!isOpen) return null;
 
@@ -51,7 +53,9 @@ export function PatientModal({
             >
               <option value="particular">Particular</option>
               <option value="social_clinic">Clínica Social</option>
-              <option value="integrando_ser">Integrando Ser</option>
+              {(!isFromDecember2026Onwards || patientForm.origin === 'integrando_ser') && (
+                <option value="integrando_ser">Integrando Ser</option>
+              )}
               <option value="training_student">Aluno em Formação</option>
               <option value="supervision">Supervisão</option>
               {patientForm.origin === 'zenklub' && <option value="zenklub">Zenklub</option>}

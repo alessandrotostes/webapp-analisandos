@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { Patient } from '../../types';
 import { Button } from '../ui/Button';
+import { getEffectivePatientOrigin } from '../../utils/patientOrigin';
 
 interface PatientsTabProps {
   hideValues?: boolean;
@@ -13,6 +14,7 @@ interface PatientsTabProps {
   onDeletePatient: (id: string) => void;
   onAddPatient: () => void;
   formatCurrency: (val: number) => string;
+  isFromDecember2026Onwards?: boolean;
 }
 
 export function PatientsTab({
@@ -25,25 +27,49 @@ export function PatientsTab({
   onEditPatient,
   onDeletePatient,
   onAddPatient,
-  formatCurrency
+  formatCurrency,
+  isFromDecember2026Onwards = false
 }: PatientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'particular' | 'social_clinic' | 'integrando_ser' | 'training_student' | 'supervision'>('all');
 
+  useEffect(() => {
+    if (isFromDecember2026Onwards && categoryFilter === 'integrando_ser') {
+      setCategoryFilter('all');
+    }
+  }, [isFromDecember2026Onwards, categoryFilter]);
+
+  const effectiveCategoryFilter =
+    isFromDecember2026Onwards && categoryFilter === 'integrando_ser' ? 'all' : categoryFilter;
+
   const statusPatients = patients.filter(p => p.status === patientStatusFilterTab);
 
   const displayedPatients = statusPatients
-    .filter(p => categoryFilter === 'all' || p.origin === categoryFilter)
+    .filter(
+      p =>
+        effectiveCategoryFilter === 'all' ||
+        getEffectivePatientOrigin(p, isFromDecember2026Onwards) === effectiveCategoryFilter
+    )
     .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
-  const categories = [
-    { key: 'all', label: 'Todas as Categorias' },
-    { key: 'particular', label: 'Particular' },
-    { key: 'social_clinic', label: 'Clínica Social' },
-    { key: 'integrando_ser', label: 'Integrando Ser' },
-    { key: 'training_student', label: 'Aluno em Formação' },
-    { key: 'supervision', label: 'Supervisão' }
-  ] as const;
+  const categories = (
+    isFromDecember2026Onwards
+      ? [
+          { key: 'all', label: 'Todas as Categorias' },
+          { key: 'particular', label: 'Particular' },
+          { key: 'social_clinic', label: 'Clínica Social' },
+          { key: 'training_student', label: 'Aluno em Formação' },
+          { key: 'supervision', label: 'Supervisão' }
+        ]
+      : [
+          { key: 'all', label: 'Todas as Categorias' },
+          { key: 'particular', label: 'Particular' },
+          { key: 'social_clinic', label: 'Clínica Social' },
+          { key: 'integrando_ser', label: 'Integrando Ser' },
+          { key: 'training_student', label: 'Aluno em Formação' },
+          { key: 'supervision', label: 'Supervisão' }
+        ]
+  ) as readonly { key: 'all' | 'particular' | 'social_clinic' | 'integrando_ser' | 'training_student' | 'supervision'; label: string }[];
 
   return (
     <div>
@@ -135,8 +161,8 @@ export function PatientsTab({
             {categories.map((cat) => {
               const count = cat.key === 'all'
                 ? statusPatients.length
-                : statusPatients.filter(p => p.origin === cat.key).length;
-              const isSelected = categoryFilter === cat.key;
+                : statusPatients.filter(p => getEffectivePatientOrigin(p, isFromDecember2026Onwards) === cat.key).length;
+              const isSelected = effectiveCategoryFilter === cat.key;
               return (
                 <button
                   key={cat.key}
@@ -195,14 +221,19 @@ export function PatientsTab({
                 </div>
 
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.35rem', marginBottom: '1rem', marginTop: '0.5rem' }}>
-                  <div><strong>Origem:</strong> <span style={{ textTransform: 'uppercase' }}>{{
-                    particular: 'Particular',
-                    social_clinic: 'Clínica Social',
-                    integrando_ser: 'Integrando Ser',
-                    training_student: 'Aluno em Formação',
-                    supervision: 'Supervisão',
-                    zenklub: 'Zenklub'
-                  }[p.origin] || p.origin.replace('_', ' ')}</span></div>
+                  {(() => {
+                    const effectiveOrigin = getEffectivePatientOrigin(p, isFromDecember2026Onwards);
+                    return (
+                      <div><strong>Origem:</strong> <span style={{ textTransform: 'uppercase' }}>{{
+                        particular: 'Particular',
+                        social_clinic: 'Clínica Social',
+                        integrando_ser: 'Integrando Ser',
+                        training_student: 'Aluno em Formação',
+                        supervision: 'Supervisão',
+                        zenklub: 'Zenklub'
+                      }[effectiveOrigin] || effectiveOrigin.replace('_', ' ')}</span></div>
+                    );
+                  })()}
                   <div><strong>Formato:</strong> <span style={{ textTransform: 'uppercase' }}>{p.format}</span></div>
                   <div><strong>Valor da Sessão:</strong> {formatCurrency(p.defaultRate)}</div>
                   {p.phone && <div><strong>Contato:</strong> {p.phone}</div>}

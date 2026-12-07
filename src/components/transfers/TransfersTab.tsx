@@ -3,6 +3,7 @@ import { Card } from '../ui/Card';
 interface TransfersTabProps {
   hideValues?: boolean;
   selectedMonth: string;
+  isFromDecember2026Onwards?: boolean;
   integrandoTotalRepasse: number;
   integrandoTotalSessions: number;
   integrandoTotalGross: number;
@@ -36,6 +37,7 @@ interface TransfersTabProps {
 export function TransfersTab({
   hideValues,
   selectedMonth,
+  isFromDecember2026Onwards = false,
   integrandoTotalRepasse,
   integrandoTotalSessions,
   integrandoRows,
@@ -64,14 +66,17 @@ export function TransfersTab({
         <div>
           <h2 style={{ fontSize: '1.25rem', fontWeight: '600' }}>Cálculos de Repasses e Reservas</h2>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            Visão geral de taxas do Integrando Ser, custos de consultório presencial e reserva para supervisão (Mês Vigente: {selectedMonth || 'Mês Atual'})
+            {isFromDecember2026Onwards
+              ? `Visão geral de custos de consultório presencial e reserva para supervisão (Mês Vigente: ${selectedMonth || 'Mês Atual'})`
+              : `Visão geral de taxas do Integrando Ser, custos de consultório presencial e reserva para supervisão (Mês Vigente: ${selectedMonth || 'Mês Atual'})`}
           </p>
         </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem', marginTop: '1rem' }}>
         
-        {/* CARD 1: INTEGRANDO SER (MÊS VIGENTE) */}
+        {/* CARD 1: INTEGRANDO SER (MÊS VIGENTE — apenas até novembro/2026) */}
+        {!isFromDecember2026Onwards && (
         <Card title={`1. Repasse Integrando Ser (25%)`}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%' }}>
             <div style={{ background: 'rgba(245, 158, 11, 0.08)', padding: '0.75rem 1rem', borderRadius: '12px', border: '1px solid rgba(245, 158, 11, 0.2)', marginBottom: '0.5rem' }}>
@@ -106,9 +111,10 @@ export function TransfersTab({
             </div>
           </div>
         </Card>
+        )}
 
         {/* CARD 2: REPASSE CONSULTÓRIO (PRESENCIAL) */}
-        <Card title={`2. Aluguel de Consultório (Presencial)`}>
+        <Card title={`${isFromDecember2026Onwards ? '1' : '2'}. Aluguel de Consultório (Presencial)`}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%' }}>
             <div style={{ background: 'rgba(239, 68, 68, 0.08)', padding: '0.75rem 1rem', borderRadius: '12px', border: '1px solid rgba(239, 68, 68, 0.2)', marginBottom: '0.5rem' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'block' }}>Total do Mês (Aluguel)</span>
@@ -189,7 +195,7 @@ export function TransfersTab({
         </Card>
 
         {/* CARD 3: RESERVA PARA SUPERVISÃO */}
-        <Card title={`3. Reserva para Supervisão`}>
+        <Card title={`${isFromDecember2026Onwards ? '2' : '3'}. Reserva para Supervisão`}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', height: '100%' }}>
             <div style={{ background: 'rgba(56, 189, 248, 0.08)', padding: '0.75rem 1rem', borderRadius: '12px', border: '1px solid rgba(56, 189, 248, 0.2)', marginBottom: '0.5rem' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'block' }}>Total do Mês (Supervisão)</span>

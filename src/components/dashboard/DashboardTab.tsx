@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { Card } from '../ui/Card';
 import type { Session, Patient } from '../../types';
+import {
+  isPeriodFromDecember2026Onwards,
+  getEffectivePatientOrigin
+} from '../../utils/patientOrigin';
 
 interface DashboardTabProps {
   hideValues?: boolean;
@@ -110,6 +114,7 @@ export function DashboardTab({
   const monthNum = monthNumMap[selectedMonth] || '10';
   const prefix = `${selectedYear}-${monthNum}`;
   const isFromOctoberOnwards = selectedYear > 2026 || (selectedYear === 2026 && (!selectedMonth || Number(monthNum) >= 10));
+  const isFromDecember2026Onwards = isPeriodFromDecember2026Onwards(selectedYear, selectedMonth);
 
   const getSessionValueHelper = (s: Session) => {
     if (s.sessionValue !== undefined && s.sessionValue !== null) return s.sessionValue;
@@ -649,15 +654,25 @@ export function DashboardTab({
         <Card title="Origem dos Analisandos Ativos">
           <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
             <div className="dashboard-scrollable-content" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
-              {[
-                { key: 'particular', label: 'Particular' },
-                { key: 'social_clinic', label: 'Clínica Social' },
-                { key: 'integrando_ser', label: 'Integrando Ser' },
-                { key: 'training_student', label: 'Aluno em Formação' },
-                { key: 'supervision', label: 'Supervisão' }
-              ].map((item) => {
+              {(isFromDecember2026Onwards
+                ? [
+                    { key: 'particular', label: 'Particular' },
+                    { key: 'social_clinic', label: 'Clínica Social' },
+                    { key: 'training_student', label: 'Aluno em Formação' },
+                    { key: 'supervision', label: 'Supervisão' }
+                  ]
+                : [
+                    { key: 'particular', label: 'Particular' },
+                    { key: 'social_clinic', label: 'Clínica Social' },
+                    { key: 'integrando_ser', label: 'Integrando Ser' },
+                    { key: 'training_student', label: 'Aluno em Formação' },
+                    { key: 'supervision', label: 'Supervisão' }
+                  ]
+              ).map((item) => {
                 const activeCount = patients.filter(p => p.status === 'active').length;
-                const count = patients.filter(p => p.origin === item.key && p.status === 'active').length;
+                const count = patients.filter(
+                  p => getEffectivePatientOrigin(p, isFromDecember2026Onwards) === item.key && p.status === 'active'
+                ).length;
                 const pct = activeCount > 0 ? (count / activeCount) * 100 : 0;
                 return (
                   <div key={item.key}>

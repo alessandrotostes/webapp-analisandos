@@ -13,6 +13,8 @@ export interface Patient {
   id?: string;
   name: string;
   origin: 'particular' | 'social_clinic' | 'zenklub' | 'integrando_ser' | 'training_student' | 'supervision';
+  previousOrigin?: 'particular' | 'social_clinic' | 'zenklub' | 'integrando_ser' | 'training_student' | 'supervision';
+  originChangedAt?: string; // Data (AAAA-MM-DD) em que a origem foi migrada (ex: '2026-12-01')
   format: 'presencial' | 'online';
   defaultRate: number;     // Valor cobrado por sessão (R$)
   status: 'active' | 'paused' | 'ended';
