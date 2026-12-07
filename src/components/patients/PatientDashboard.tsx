@@ -3,6 +3,11 @@ import { useState, useEffect } from 'react';
 import type { Patient, Session, RateReadjustment, PatientSupervision } from '../../types';
 import { Button } from '../ui/Button';
 import { Edit2 } from 'lucide-react';
+import {
+  isDateFromDecember2026Onwards,
+  getEffectivePatientOrigin,
+  getEffectiveSessionPatientType
+} from '../../utils/patientOrigin';
 
 interface PatientDashboardProps {
   hideValues?: boolean;
@@ -48,6 +53,7 @@ interface PatientDashboardProps {
       onCancel?: () => void;
     }
   ) => void;
+  isFromDecember2026Onwards?: boolean;
 }
 
 export function PatientDashboard({
@@ -72,7 +78,8 @@ export function PatientDashboard({
   handleUpdateSessionDate,
   handleUpdateSessionModality,
   handleUpdateSessionPatientType,
-  showConfirm
+  showConfirm,
+  isFromDecember2026Onwards = false
 }: PatientDashboardProps) {
   const [newReadjustmentDate, setNewReadjustmentDate] = useState(new Date().toISOString().split('T')[0]);
   const [newReadjustmentValue, setNewReadjustmentValue] = useState<number | string>('');
@@ -464,7 +471,9 @@ export function PatientDashboard({
                       >
                         <option value="particular">Particular</option>
                         <option value="social_clinic">Clínica Social</option>
-                        <option value="integrando_ser">Integrando Ser</option>
+                        {(!isDateFromDecember2026Onwards(s.date) || tempSessionPatientType === 'integrando_ser') && (
+                          <option value="integrando_ser">Integrando Ser</option>
+                        )}
                         <option value="training_student">Aluno</option>
                         <option value="supervision">Supervisão</option>
                         {tempSessionPatientType === 'zenklub' && <option value="zenklub">Zenklub</option>}
@@ -494,7 +503,18 @@ export function PatientDashboard({
                   ) : (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                       <span style={{ fontSize: '0.65rem', color: 'var(--accent-primary)', textTransform: 'uppercase', fontWeight: 'bold' }}>
-                        {((s.patientType || (['particular', 'social_clinic', 'zenklub', 'integrando_ser', 'training_student', 'supervision'].includes(s.modality) ? s.modality : selectedPatient.origin)) || '').replace('_', ' ').replace('training student', 'Aluno').replace('social clinic', 'Clínica Social').replace('supervision', 'Supervisão')}
+                        {(() => {
+                          const effType = getEffectiveSessionPatientType(s, selectedPatient);
+                          const labels: Record<string, string> = {
+                            particular: 'Particular',
+                            social_clinic: 'Clínica Social',
+                            integrando_ser: 'Integrando Ser',
+                            training_student: 'Aluno',
+                            supervision: 'Supervisão',
+                            zenklub: 'Zenklub'
+                          };
+                          return labels[effType] || effType.replace('_', ' ');
+                        })()}
                       </span>
                       <button
                         type="button"
@@ -502,8 +522,7 @@ export function PatientDashboard({
                           e.stopPropagation();
                           if (s.id) {
                             setEditingSessionPatientTypeId(s.id);
-                            const curType = s.patientType || (['particular', 'social_clinic', 'zenklub', 'integrando_ser', 'training_student', 'supervision'].includes(s.modality) ? s.modality : selectedPatient.origin) || 'particular';
-                            setTempSessionPatientType(curType);
+                            setTempSessionPatientType(getEffectiveSessionPatientType(s, selectedPatient));
                           }
                         }}
                         style={{
@@ -899,14 +918,21 @@ export function PatientDashboard({
           <div>
             <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'var(--text-primary)', margin: 0 }}>Prontuário: {hideValues ? 'Analisando Oculto' : selectedPatient.name}</h2>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
-              Origem: <span style={{ textTransform: 'uppercase', color: 'var(--accent-primary)', fontWeight: 'bold' }}>{{
-                particular: 'Particular',
-                social_clinic: 'Clínica Social',
-                integrando_ser: 'Integrando Ser',
-                training_student: 'Aluno em Formação',
-                supervision: 'Supervisão',
-                zenklub: 'Zenklub'
-              }[selectedPatient.origin] || selectedPatient.origin.replace('_', ' ')}</span>
+              {(() => {
+                const effectiveOrigin = getEffectivePatientOrigin(selectedPatient, isFromDecember2026Onwards);
+                return (
+                  <>
+                    Origem: <span style={{ textTransform: 'uppercase', color: 'var(--accent-primary)', fontWeight: 'bold' }}>{{
+                      particular: 'Particular',
+                      social_clinic: 'Clínica Social',
+                      integrando_ser: 'Integrando Ser',
+                      training_student: 'Aluno em Formação',
+                      supervision: 'Supervisão',
+                      zenklub: 'Zenklub'
+                    }[effectiveOrigin] || effectiveOrigin.replace('_', ' ')}</span>
+                  </>
+                );
+              })()}
               {' • '} Formato: <span style={{ textTransform: 'uppercase', color: 'var(--accent-primary)', fontWeight: 'bold' }}>{selectedPatient.format}</span>
               {' • '} Valor Padrão: <span style={{ color: 'var(--accent-success)', fontWeight: 'bold' }}>{formatCurrency(selectedPatient.defaultRate)}</span>
               {lastReadjustment && (

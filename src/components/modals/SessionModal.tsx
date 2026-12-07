@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Session, Patient } from '../../types';
 import { Button } from '../ui/Button';
+import { isDateFromDecember2026Onwards } from '../../utils/patientOrigin';
 
 interface SessionModalProps {
   isOpen: boolean;
@@ -63,7 +64,17 @@ export function SessionModal({
               className="filter-input"
               required
               value={sessionForm.date || ''}
-              onChange={(e) => setSessionForm(prev => ({ ...prev, date: e.target.value }))}
+              onChange={(e) => {
+                const newDate = e.target.value;
+                setSessionForm(prev => ({
+                  ...prev,
+                  date: newDate,
+                  patientType:
+                    isDateFromDecember2026Onwards(newDate) && prev.patientType === 'integrando_ser'
+                      ? 'social_clinic'
+                      : prev.patientType
+                }));
+              }}
             />
           </div>
 
@@ -88,7 +99,9 @@ export function SessionModal({
             >
               <option value="particular">Particular</option>
               <option value="social_clinic">Clínica Social</option>
-              <option value="integrando_ser">Integrando Ser</option>
+              {(!isDateFromDecember2026Onwards(sessionForm.date) || sessionForm.patientType === 'integrando_ser') && (
+                <option value="integrando_ser">Integrando Ser</option>
+              )}
               <option value="training_student">Aluno em Formação</option>
               <option value="supervision">Supervisão</option>
               {sessionForm.patientType === 'zenklub' && <option value="zenklub">Zenklub</option>}

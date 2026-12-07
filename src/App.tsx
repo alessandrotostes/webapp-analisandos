@@ -36,6 +36,13 @@ import { PatientsTab } from './components/patients/PatientsTab';
 import { PatientDashboard } from './components/patients/PatientDashboard';
 import { TransfersTab } from './components/transfers/TransfersTab';
 import { ConfirmModal } from './components/ui/ConfirmModal';
+import {
+  INTEGRANDO_SER_CUTOFF_DATE,
+  isDateFromDecember2026Onwards,
+  isPeriodFromDecember2026Onwards,
+  getEffectivePatientOrigin,
+  getEffectiveSessionPatientType
+} from './utils/patientOrigin';
 
 
 
@@ -483,6 +490,19 @@ export default function App() {
         );
       }
 
+      // Migra sessões de dezembro/2026 em diante que estavam com patientType === 'integrando_ser' para 'social_clinic'
+      const decIntegrandoSessions = result.data.filter(
+        s => s.date && s.date >= INTEGRANDO_SER_CUTOFF_DATE && s.patientType === 'integrando_ser'
+      );
+      if (decIntegrandoSessions.length > 0) {
+        await Promise.all(
+          decIntegrandoSessions.map(s => {
+            s.patientType = 'social_clinic';
+            return s.id ? updateSession(s.id, { patientType: 'social_clinic' }) : Promise.resolve();
+          })
+        );
+      }
+
       setAllSessions(result.data);
     } catch (err: any) {
       console.error("Erro ao carregar sessões globais:", err);
@@ -557,6 +577,46 @@ export default function App() {
         return match ? { ...prev, ...match.updates } : prev;
       });
       Promise.all(toUpdate.map(u => updatePatient(u.id, u.updates))).catch(() => {});
+    }
+  }, [patients, allSessions]);
+
+  // Garante que sessões de pacientes migrados do Integrando Ser preservem 'integrando_ser' até nov/2026
+  // e recebam 'social_clinic' a partir de dez/2026
+  useEffect(() => {
+    if (patients.length === 0 || allSessions.length === 0) return;
+
+    const integrandoNames = new Set(
+      patients
+        .filter(
+          p =>
+            p.origin === 'integrando_ser' ||
+            (p.previousOrigin === 'integrando_ser' && p.originChangedAt === INTEGRANDO_SER_CUTOFF_DATE)
+        )
+        .map(p => p.name)
+    );
+    if (integrandoNames.size === 0) return;
+
+    const sessionUpdates: { id: string; patientType: string }[] = [];
+    allSessions.forEach(s => {
+      if (!s.id || !s.date || !integrandoNames.has(s.patientName)) return;
+      if (s.date < INTEGRANDO_SER_CUTOFF_DATE && !s.patientType) {
+        sessionUpdates.push({ id: s.id, patientType: 'integrando_ser' });
+      } else if (s.date >= INTEGRANDO_SER_CUTOFF_DATE && (!s.patientType || s.patientType === 'integrando_ser')) {
+        sessionUpdates.push({ id: s.id, patientType: 'social_clinic' });
+      }
+    });
+
+    if (sessionUpdates.length > 0) {
+      const updatesById = new Map(sessionUpdates.map(u => [u.id, u.patientType]));
+      setAllSessions(prev =>
+        prev.map(s => (s.id && updatesById.has(s.id) ? { ...s, patientType: updatesById.get(s.id) } : s))
+      );
+      setPatientDashboardSessions(prev =>
+        prev.map(s => (s.id && updatesById.has(s.id) ? { ...s, patientType: updatesById.get(s.id) } : s))
+      );
+      Promise.all(
+        sessionUpdates.map(u => updateSession(u.id, { patientType: u.patientType }))
+      ).catch(() => {});
     }
   }, [patients, allSessions]);
 
@@ -717,6 +777,40 @@ export default function App() {
             : prev
         );
       }
+
+      // A partir de dezembro/2026, migra todos os pacientes da categoria Integrando Ser para Clínica Social
+      // preservando previousOrigin e originChangedAt para manter o histórico até novembro/2026 intacto
+      const now = new Date();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      if (todayIso >= INTEGRANDO_SER_CUTOFF_DATE) {
+        const integrandoPatientsToMigrate = data.filter(p => p.origin === 'integrando_ser');
+        if (integrandoPatientsToMigrate.length > 0) {
+          await Promise.all(
+            integrandoPatientsToMigrate.map(p => {
+              p.origin = 'social_clinic';
+              p.previousOrigin = 'integrando_ser';
+              p.originChangedAt = INTEGRANDO_SER_CUTOFF_DATE;
+              return p.id
+                ? updatePatient(p.id, {
+                    origin: 'social_clinic',
+                    previousOrigin: 'integrando_ser',
+                    originChangedAt: INTEGRANDO_SER_CUTOFF_DATE
+                  })
+                : Promise.resolve();
+            })
+          );
+          setSelectedPatientForDashboard(prev =>
+            prev && prev.origin === 'integrando_ser'
+              ? {
+                  ...prev,
+                  origin: 'social_clinic',
+                  previousOrigin: 'integrando_ser',
+                  originChangedAt: INTEGRANDO_SER_CUTOFF_DATE
+                }
+              : prev
+          );
+        }
+      }
       setPatients(data);
     } catch (err: any) {
       setErrorMsg("Erro ao buscar analisandos: " + err.message);
@@ -833,7 +927,7 @@ export default function App() {
         paymentInfo: session.paymentInfo || '',
         duration: session.duration,
         modality: (session.modality === 'presencial' || session.modality === 'online') ? session.modality : (matchedPatient?.format || 'online'),
-        patientType: session.patientType || (['particular', 'social_clinic', 'zenklub', 'integrando_ser', 'training_student', 'supervision'].includes(session.modality) ? session.modality : (matchedPatient?.origin || 'particular')),
+        patientType: getEffectiveSessionPatientType(session, matchedPatient),
         sessionValue: session.sessionValue !== undefined ? session.sessionValue : 0,
         isPaid: session.isPaid !== undefined ? session.isPaid : false,
         isPackage: session.isPackage !== undefined ? session.isPackage : false,
@@ -845,14 +939,15 @@ export default function App() {
         .filter(p => p.status === 'active')
         .sort((a, b) => a.name.localeCompare(b.name));
       const firstPat = selectedPatientForDashboard || activePatientsList[0] || patients[0];
+      const defaultDate = new Date().toISOString().split('T')[0];
       setEditingSession(null);
       setSessionForm({
         patientName: firstPat?.name || '',
-        date: new Date().toISOString().split('T')[0],
+        date: defaultDate,
         paymentInfo: '',
         duration: 1.0,
         modality: firstPat?.format || 'online',
-        patientType: firstPat?.origin || 'particular',
+        patientType: firstPat ? getEffectivePatientOrigin(firstPat, isDateFromDecember2026Onwards(defaultDate)) : 'particular',
         sessionValue: firstPat?.defaultRate || 150,
         isPaid: false,
         isPackage: false,
@@ -866,11 +961,11 @@ export default function App() {
   // Autopreenchimento de modalidade e valor padrão baseado no paciente escolhido
   const handleSessionPatientChange = (name: string) => {
     const matched = patients.find(p => p.name === name);
-      setSessionForm(prev => ({
+    setSessionForm(prev => ({
       ...prev,
       patientName: name,
       modality: matched ? matched.format : 'online',
-      patientType: matched ? matched.origin : 'particular',
+      patientType: matched ? getEffectivePatientOrigin(matched, isDateFromDecember2026Onwards(prev.date)) : 'particular',
       sessionValue: matched ? matched.defaultRate : 150
     }));
   };
@@ -1361,36 +1456,45 @@ export default function App() {
     'SETEMBRO': '09', 'OUTUBRO': '10', 'NOVEMBRO': '11', 'DEZEMBRO': '12'
   }[currentRepasseMonthName];
 
+  const isFromDecember2026Onwards = isPeriodFromDecember2026Onwards(selectedYear, selectedMonth);
+
   const repasseSessions = allSessions.filter(s => {
     const [yearStr, monthStr] = s.date.split('-');
     return Number(yearStr) === selectedYear && monthStr === monthNumForRepasse;
   });
 
-  // Cálculos para Repasse Integrando Ser (Engloba pausados/encerrados)
-  const integrandoPatients = patients.filter(p => p.origin === 'integrando_ser');
-  const integrandoRows = integrandoPatients.map(p => {
-    const pSessions = repasseSessions.filter(s => s.patientName === p.name && (!s.isCancelled || s.isCharged));
-    const sessions = pSessions.map(s => {
-      const value = s.sessionValue !== undefined ? s.sessionValue : p.defaultRate;
-      const discount = value * 0.25;
-      return {
-        date: s.date,
-        value,
-        discount
-      };
-    }).sort((a, b) => a.date.localeCompare(b.date));
+  // Cálculos para Repasse Integrando Ser (Engloba pausados/encerrados — apenas até novembro/2026)
+  const integrandoRows = isFromDecember2026Onwards
+    ? []
+    : (() => {
+        const grouped = new Map<string, { date: string; value: number; discount: number }[]>();
+        repasseSessions.forEach(s => {
+          if (s.isCancelled && !s.isCharged) return;
+          const matchedPatient = patients.find(pat => pat.name === s.patientName);
+          if (getEffectiveSessionPatientType(s, matchedPatient) !== 'integrando_ser') return;
+          const value = s.sessionValue !== undefined ? s.sessionValue : (matchedPatient ? matchedPatient.defaultRate : (Number(s.paymentInfo) || 0));
+          const discount = value * 0.25;
+          const list = grouped.get(s.patientName) || [];
+          list.push({ date: s.date, value, discount });
+          grouped.set(s.patientName, list);
+        });
 
-    const sessionsCount = sessions.length;
-    const gross = sessions.reduce((sum, s) => sum + s.value, 0);
-    const repasse = sessions.reduce((sum, s) => sum + s.discount, 0);
-    return {
-      name: p.name,
-      sessionsCount,
-      gross,
-      repasse,
-      sessions
-    };
-  }).filter(r => r.sessionsCount > 0); // Exibe apenas se teve sessão no mês
+        return Array.from(grouped.entries())
+          .map(([name, rawSessions]) => {
+            const sessions = rawSessions.sort((a, b) => a.date.localeCompare(b.date));
+            const sessionsCount = sessions.length;
+            const gross = sessions.reduce((sum, s) => sum + s.value, 0);
+            const repasse = sessions.reduce((sum, s) => sum + s.discount, 0);
+            return {
+              name,
+              sessionsCount,
+              gross,
+              repasse,
+              sessions
+            };
+          })
+          .sort((a, b) => a.name.localeCompare(b.name));
+      })();
 
   const integrandoTotalSessions = integrandoRows.reduce((sum, r) => sum + r.sessionsCount, 0);
   const integrandoTotalGross = integrandoRows.reduce((sum, r) => sum + r.gross, 0);
@@ -1532,12 +1636,17 @@ export default function App() {
         return Number(yearStr) === selectedYear && monthStr === mNum;
       });
 
-      // Integrando
-      const integrandoPats = patients.filter(p => p.origin === 'integrando_ser');
-      integrandoPats.forEach(p => {
-        const count = mSessions.filter(s => s.patientName === p.name && (!s.isCancelled || s.isCharged)).length;
-        totalIntegrandoRepasse += count * p.defaultRate * 0.25;
-      });
+      // Integrando (apenas até novembro/2026)
+      const isMonthFromDec2026 = selectedYear > 2026 || (selectedYear === 2026 && (mIdx + 1) >= 12);
+      if (!isMonthFromDec2026) {
+        mSessions.forEach(s => {
+          if (s.isCancelled && !s.isCharged) return;
+          const matchedPatient = patients.find(pat => pat.name === s.patientName);
+          if (getEffectiveSessionPatientType(s, matchedPatient) !== 'integrando_ser') return;
+          const val = s.sessionValue !== undefined ? s.sessionValue : (matchedPatient ? matchedPatient.defaultRate : (Number(s.paymentInfo) || 0));
+          totalIntegrandoRepasse += val * 0.25;
+        });
+      }
 
       // Presencial (aluguel)
       const presencialPats = patients.filter(p => p.format === 'presencial');
@@ -1992,6 +2101,7 @@ export default function App() {
                     handleUpdateSessionModality={handleUpdateSessionModality}
                     handleUpdateSessionPatientType={handleUpdateSessionPatientType}
                     showConfirm={showConfirm}
+                    isFromDecember2026Onwards={isFromDecember2026Onwards}
                   />
                 ) : (
                   <PatientsTab
@@ -2005,6 +2115,7 @@ export default function App() {
                     onDeletePatient={handleDeletePatient}
                     onAddPatient={() => handleOpenPatientModal()}
                     formatCurrency={formatCurrency}
+                    isFromDecember2026Onwards={isFromDecember2026Onwards}
                   />
                 )}
               </div>
@@ -2016,6 +2127,7 @@ export default function App() {
                 <TransfersTab
                   hideValues={hideValues}
                   selectedMonth={selectedMonth}
+                  isFromDecember2026Onwards={isFromDecember2026Onwards}
                   integrandoTotalRepasse={integrandoTotalRepasse}
                   integrandoTotalSessions={integrandoTotalSessions}
                   integrandoTotalGross={integrandoTotalGross}
@@ -2060,6 +2172,7 @@ export default function App() {
         setPatientForm={setPatientForm as any}
         isEditing={!!editingPatient}
         isSaving={savingPatient}
+        isFromDecember2026Onwards={isFromDecember2026Onwards}
       />
 
       <SessionModal
