@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { Session, Patient } from '../../types';
 import { Button } from '../ui/Button';
-import { isDateFromDecember2026Onwards } from '../../utils/patientOrigin';
+import {
+  isDateFromDecember2026Onwards,
+  getEffectivePatientRateForDate
+} from '../../utils/patientOrigin';
 
 interface SessionModalProps {
   isOpen: boolean;
@@ -26,6 +29,17 @@ export function SessionModal({
   onPatientChange,
   isSaving = false
 }: SessionModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSaving, onClose]);
+
   if (!isOpen) return null;
 
   const activePatients = patients
@@ -66,13 +80,17 @@ export function SessionModal({
               value={sessionForm.date || ''}
               onChange={(e) => {
                 const newDate = e.target.value;
+                const matchedPatient = patients.find(p => p.name === sessionForm.patientName);
                 setSessionForm(prev => ({
                   ...prev,
                   date: newDate,
                   patientType:
                     isDateFromDecember2026Onwards(newDate) && prev.patientType === 'integrando_ser'
                       ? 'social_clinic'
-                      : prev.patientType
+                      : prev.patientType,
+                  ...(!isEditing && matchedPatient
+                    ? { sessionValue: getEffectivePatientRateForDate(matchedPatient, newDate) }
+                    : {})
                 }));
               }}
             />
@@ -165,9 +183,11 @@ export function SessionModal({
                   checked={!!sessionForm.packageTotalSessions}
                   onChange={(e) => {
                     const checked = e.target.checked;
+                    const matchedPatient = patients.find(p => p.name === sessionForm.patientName);
                     setSessionForm(prev => ({
                       ...prev,
-                      packageTotalSessions: checked ? 4 : undefined,
+                      isPackage: checked ? prev.isPackage : false,
+                      packageTotalSessions: checked ? (matchedPatient?.packageSize || 4) : undefined,
                       packageSessionIndex: checked ? 1 : undefined
                     }));
                   }}

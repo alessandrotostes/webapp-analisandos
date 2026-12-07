@@ -85,6 +85,17 @@ export function PatientDashboard({
   const [newReadjustmentValue, setNewReadjustmentValue] = useState<number | string>('');
   const [newSupervisionDate, setNewSupervisionDate] = useState(new Date().toISOString().split('T')[0]);
   const [showSupervisionsModal, setShowSupervisionsModal] = useState(false);
+
+  useEffect(() => {
+    if (!showSupervisionsModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSupervisionsModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showSupervisionsModal]);
   const [editingSessionValueId, setEditingSessionValueId] = useState<string | null>(null);
   const [tempSessionValue, setTempSessionValue] = useState<string>('');
   const [editingSessionDateId, setEditingSessionDateId] = useState<string | null>(null);

@@ -22,7 +22,9 @@ export interface Patient {
   email?: string;
   notes?: string;
   rateReadjustments?: RateReadjustment[];
+  readjustmentReminderAckDate?: string; // Data (AAAA-MM-DD) em que o lembrete de reajuste foi dispensado (recomeça contagem de 1 ano)
   supervisions?: PatientSupervision[];
+  lastSuggestedSupervisionMonth?: string; // Mês (AAAA-MM) em que foi sugerido na aba Supervisão
   lastSessionDate?: string;
   initialRate?: number;
   firstSessionDate?: string;
