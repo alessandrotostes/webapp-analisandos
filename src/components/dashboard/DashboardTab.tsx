@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { Card } from '../ui/Card';
 import type { Session, Patient } from '../../types';
 import {
@@ -70,26 +71,20 @@ export function DashboardTab({
   const [showPrevistaModal, setShowPrevistaModal] = useState(false);
   const [showPendenteModal, setShowPendenteModal] = useState(false);
 
-  useEffect(() => {
-    const anyModalOpen =
-      showZenklubModal ||
-      showInvestimentosModal ||
-      showReceitaModal ||
-      showPrevistaModal ||
-      showPendenteModal;
-    if (!anyModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowZenklubModal(false);
-        setShowInvestimentosModal(false);
-        setShowReceitaModal(false);
-        setShowPrevistaModal(false);
-        setShowPendenteModal(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showZenklubModal, showInvestimentosModal, showReceitaModal, showPrevistaModal, showPendenteModal]);
+  const anyModalOpen =
+    showZenklubModal ||
+    showInvestimentosModal ||
+    showReceitaModal ||
+    showPrevistaModal ||
+    showPendenteModal;
+
+  useEscapeKey(anyModalOpen, () => {
+    setShowZenklubModal(false);
+    setShowInvestimentosModal(false);
+    setShowReceitaModal(false);
+    setShowPrevistaModal(false);
+    setShowPendenteModal(false);
+  });
 
   const isPatientClickable = (name: string) => patients.some(p => p.name === name);
 

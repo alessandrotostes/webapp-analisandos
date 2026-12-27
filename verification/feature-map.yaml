@@ -1,0 +1,62 @@
+# Mapa de Funcionalidades (Feature Map) — WebApp Analisandos
+# Vocabulário compartilhado entre humanos e agentes sob a ótica do usuário.
+# Atualize sempre que uma aba, modal ou invariante mudar.
+
+app:
+  name: "WebApp Analisandos"
+  global_invariants:
+    - "Valores monetários ocultos com 'R$ ••••' quando o modo de privacidade (hideValues) estiver ativo."
+    - "Acesso autenticado restrito ao usuário autorizado (Firebase Auth com persistência local)."
+    - "Zero erros não tratados no console do navegador durante fluxos E2E."
+
+features:
+  dashboard_overview:
+    name: "Dashboard (resumo geral e indicadores)"
+    route: "tab:dashboard"
+    entry_point: "Aba 'Dashboard' na navegação principal"
+    files:
+      - "src/components/dashboard/DashboardTab.tsx"
+    invariants:
+      - "Totais refletem as sessões e reajustes vigentes na data de cada sessão."
+
+  patients_management:
+    name: "Analisandos (lista, painel individual e cadastro/edição)"
+    route: "tab:patients"
+    entry_point: "Aba 'Pacientes/Analisandos' e modal PatientModal"
+    files:
+      - "src/components/patients/PatientsTab.tsx"
+      - "src/components/patients/PatientDashboard.tsx"
+      - "src/components/modals/PatientModal.tsx"
+      - "src/utils/patientOrigin.ts"
+    invariants:
+      - "Origem efetiva e valor da sessão respeitam a data de corte (INTEGRANDO_SER_CUTOFF_DATE) e o histórico de reajustes."
+      - "Renomear analisando propaga o nome para documentos relacionados no Firestore."
+
+  sessions_management:
+    name: "Sessões (registro, edição e integração com Controle de Gastos)"
+    route: "tab:sessions"
+    entry_point: "Aba 'Sessões' e modal SessionModal"
+    files:
+      - "src/components/modals/SessionModal.tsx"
+      - "src/services/integrationService.ts"
+      - "src/services/firebase/firestoreService.ts"
+    invariants:
+      - "Exclusão exige confirmação via ConfirmModal."
+
+  transfers_management:
+    name: "Repasses (controle de repasses por período)"
+    route: "tab:transfers"
+    entry_point: "Aba 'Repasses'"
+    files:
+      - "src/components/transfers/TransfersTab.tsx"
+    invariants:
+      - "Soma dos repasses respeita a origem efetiva de cada sessão no período."
+
+  supervision_tracking:
+    name: "Supervisão (acompanhamento semanal)"
+    route: "tab:supervision"
+    entry_point: "Aba 'Supervisão'"
+    files:
+      - "src/components/supervision/SupervisionTab.tsx"
+    invariants:
+      - "Status semanal de supervisão é persistido via saveSupervisionWeekStatus."

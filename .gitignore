@@ -40,3 +40,9 @@ firestore.indexes.json
 
 # Security Context
 .context/security/
+
+# Guardrails local artifacts & agent worktrees
+scratch/
+.worktrees/
+test-results/
+playwright-report/

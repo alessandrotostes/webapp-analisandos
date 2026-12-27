@@ -1,4 +1,6 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useMarkSupervisionSuggested } from '../../hooks/useSupervisionSync';
 import type { Patient, Session } from '../../types';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -100,16 +102,7 @@ export function SupervisionTab({
 
   const currentMonthKey = todayStr.slice(0, 7);
 
-  useEffect(() => {
-    if (!doneModalPatient) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !savingDone) {
-        setDoneModalPatient(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [doneModalPatient, savingDone]);
+  useEscapeKey(Boolean(doneModalPatient) && !savingDone, () => setDoneModalPatient(null));
 
   const handleOpenDoneModal = (patient: Patient) => {
     setDoneModalPatient(patient);
@@ -288,17 +281,15 @@ export function SupervisionTab({
 
   // Registra quais pacientes foram sugeridos no mês atual para que, se não forem feitos até a virada do mês,
   // entrem no final da fila por 1 ano automaticamente
-  useEffect(() => {
-    if (!onMarkSupervisionSuggested) return;
+  const currentMonthIdsToMark = useMemo(() => {
     const currentMonthBlock = monthlySchedule.find(b => b.monthKey === currentMonthKey);
-    if (!currentMonthBlock) return;
-    const idsToMark = currentMonthBlock.picks
+    if (!currentMonthBlock) return [];
+    return currentMonthBlock.picks
       .map(p => p.metrics.patient.id)
       .filter((id): id is string => !!id);
-    if (idsToMark.length > 0) {
-      onMarkSupervisionSuggested(idsToMark, currentMonthKey);
-    }
-  }, [monthlySchedule, currentMonthKey, onMarkSupervisionSuggested]);
+  }, [monthlySchedule, currentMonthKey]);
+
+  useMarkSupervisionSuggested(currentMonthIdsToMark, currentMonthKey, onMarkSupervisionSuggested);
 
   // Coluna direita: pacientes com mais supervisões, separados por ano de início em análise (mais antigos primeiro)
   const groupedByStartYear = useMemo(() => {

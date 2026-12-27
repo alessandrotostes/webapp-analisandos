@@ -1,0 +1,58 @@
+{
+  "stack": "typescript",
+  "preset": "react-layered",
+  "oxlint": { "enabled": true },
+  "baselinePath": "tooling/arch-baseline.json",
+  "e2e": { "headedLocal": true },
+  "stages": {
+    "types": "npx tsc -b --noEmit",
+    "unit": "yarn test",
+    "build": "yarn build"
+  },
+  "requireTestsIn": [
+    {
+      "dir": "src/utils",
+      "testDir": "src/utils/__tests__",
+      "exempt": ["index.ts"]
+    }
+  ],
+  "layers": {
+    "types": ["types"],
+    "utils": ["utils", "types"],
+    "config": ["config"],
+    "services": ["services", "config", "utils", "types"],
+    "hooks": ["hooks", "services", "config", "utils", "types"],
+    "components": ["components", "hooks", "services", "utils", "types"]
+  },
+  "forbiddenExternalByLayer": {
+    "types": ["^react($|/)", "^firebase($|/)"],
+    "utils": ["^react($|/)", "^firebase($|/)"]
+  },
+  "bannedImports": [
+    {
+      "rule": "no-firebase-in-components",
+      "inLayer": "components",
+      "pattern": "^firebase($|/)",
+      "fix": "Acesse o Firestore/Auth apenas via src/services/firebase/firestoreService.ts ou src/config/firebase-config.ts."
+    }
+  ],
+  "bannedCallsByLayer": {
+    "components": [
+      {
+        "rule": "no-imperative-effects-in-components",
+        "calls": ["useEffect", "useLayoutEffect", "useImperativeHandle"],
+        "fix": "Derive estado durante o render (ou useMemo). Para efeitos/assinaturas reais, encapsule em um hook dedicado."
+      },
+      {
+        "rule": "no-imperative-timers-in-components",
+        "calls": ["setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback"],
+        "fix": "Evite timers imperativos como patch de sincronização na UI. Use eventos/estado declarativos."
+      }
+    ]
+  },
+  "ratchetRules": [
+    "no-imperative-effects-in-components",
+    "no-imperative-timers-in-components",
+    "no-suppression-comments"
+  ]
+}
