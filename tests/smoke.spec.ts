@@ -47,8 +47,14 @@ test.describe("WebApp Analisandos — E2E em navegador aberto", () => {
     await nav.getByRole("button", { name: /Supervisão/i }).click();
     await expect(page.locator(".container")).toBeVisible();
 
-    // 5. Volta ao Dashboard e alterna privacidade (hideValues)
+    // 5. Volta ao Dashboard, alterna tema (claro/escuro) e privacidade (hideValues)
     await nav.getByRole("button", { name: /Dashboard/i }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await page.getByTitle(/Alternar para tema escuro/i).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.getByTitle(/Alternar para tema claro/i).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
     await page.getByTitle(/Ocultar valores financeiros/i).click();
     await expect(page.getByText("R$ ••••").first()).toBeVisible();
     await page.getByTitle(/Exibir valores financeiros/i).click();

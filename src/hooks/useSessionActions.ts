@@ -15,7 +15,6 @@ export interface UseSessionActionsParams {
   patients: Patient[];
   allSessions: Session[];
   setAllSessions: Dispatch<SetStateAction<Session[]>>;
-  patientDashboardSessions: Session[];
   setPatientDashboardSessions: Dispatch<SetStateAction<Session[]>>;
   selectedPatientForDashboard: Patient | null;
   googleAccessToken: string | null;
@@ -35,7 +34,6 @@ export function useSessionActions(params: UseSessionActionsParams) {
     patients,
     allSessions,
     setAllSessions,
-    patientDashboardSessions,
     setPatientDashboardSessions,
     selectedPatientForDashboard,
     googleAccessToken,
@@ -218,18 +216,54 @@ export function useSessionActions(params: UseSessionActionsParams) {
       } else {
         updates = { isPaid: true, isPackage: false };
       }
-    } else if (session.isPaid && !session.isPackage) {
-      const patientSessions = patientDashboardSessions
-        .filter((s) => (!s.isCancelled || s.isCharged) && s.date && s.date <= session.date)
-        .sort((a, b) => a.date.localeCompare(b.date));
-      const prevPackageCount = patientSessions.filter((s) => s.isPackage && s.id !== session.id).length;
-      const total = session.packageTotalSessions || selectedPatientForDashboard?.packageSize || 4;
-      const index = session.packageSessionIndex || (prevPackageCount % total) + 1;
-      updates = { isPaid: false, isPackage: true, packageTotalSessions: total, packageSessionIndex: index };
     } else {
       updates = { isPaid: false, isPackage: false };
     }
     await patchSessionInline(session.id, updates, "Erro ao alterar status de pagamento da sessão");
+  };
+
+  const handleMarkSessionsPaidFromDashboard = async (sessionIds: string[], patientName?: string) => {
+    const validIds = sessionIds.filter(Boolean);
+    if (validIds.length === 0) return;
+
+    try {
+      const updatesById = new Map<string, Partial<Session>>();
+      validIds.forEach((id) => {
+        const session = allSessions.find((s) => s.id === id);
+        if (session?.packageTotalSessions && session.packageTotalSessions > 0) {
+          updatesById.set(id, {
+            isPaid: false,
+            isPackage: true,
+            packageTotalSessions: session.packageTotalSessions,
+            packageSessionIndex: session.packageSessionIndex || 1,
+          });
+        } else {
+          updatesById.set(id, { isPaid: true, isPackage: false });
+        }
+      });
+
+      await Promise.all(validIds.map((id) => updateSession(id, updatesById.get(id)!)));
+
+      setAllSessions((prev) =>
+        prev.map((s) => (s.id && updatesById.has(s.id) ? { ...s, ...updatesById.get(s.id)! } : s))
+      );
+      setPatientDashboardSessions((prev) =>
+        prev.map((s) => (s.id && updatesById.has(s.id) ? { ...s, ...updatesById.get(s.id)! } : s))
+      );
+
+      loadUpcomingSessionsData();
+      if (validIds.length === 1) {
+        showToast(patientName ? `Pagamento de ${patientName} confirmado!` : "Pagamento confirmado!");
+      } else {
+        showToast(
+          patientName
+            ? `${validIds.length} pagamentos de ${patientName} confirmados!`
+            : `${validIds.length} pagamentos confirmados!`
+        );
+      }
+    } catch (err: any) {
+      setErrorMsg("Erro ao marcar pagamento da sessão: " + err.message);
+    }
   };
 
   const handleToggleSessionCancellation = async (session: Session) => {
@@ -311,6 +345,7 @@ export function useSessionActions(params: UseSessionActionsParams) {
     handleSaveSession,
     handleDeleteSession,
     handleToggleSessionPaymentStatus,
+    handleMarkSessionsPaidFromDashboard,
     handleToggleSessionCancellation,
     handleToggleSessionCharge,
     handleUpdateSessionValue,

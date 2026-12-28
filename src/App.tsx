@@ -42,7 +42,7 @@ import {
 
 
 export default function App() {
-  const { activeTab, setActiveTab, hideValues, setHideValues, formatCurrency } = useAppPreferences();
+  const { activeTab, setActiveTab, hideValues, setHideValues, theme, setTheme, formatCurrency } = useAppPreferences();
 
   const {
     user,
@@ -486,9 +486,18 @@ export default function App() {
               ? selectedPatientForDashboard.initialRate
               : selectedPatientForDashboard.defaultRate);
 
+      const addedNewReadjustment =
+        readjustments.length > (selectedPatientForDashboard.rateReadjustments?.length || 0);
+
       const updates: Partial<Patient> = {
         rateReadjustments: readjustments,
-        defaultRate: nextDefaultRate
+        defaultRate: nextDefaultRate,
+        ...(addedNewReadjustment && selectedPatientForDashboard.manualReadjustmentReminder
+          ? { manualReadjustmentReminder: false }
+          : {}),
+        ...(addedNewReadjustment && selectedPatientForDashboard.suggestedReadjustmentValue !== undefined
+          ? { suggestedReadjustmentValue: undefined }
+          : {}),
       };
 
       await updatePatient(selectedPatientForDashboard.id, updates);
@@ -558,6 +567,24 @@ export default function App() {
     ).catch(() => {});
   }, [patients]);
 
+  const handleSkipSupervisionForMonth = async (patientId: string, monthKey: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    try {
+      await updatePatient(patientId, { skippedSupervisionMonth: monthKey });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, skippedSupervisionMonth: monthKey } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, skippedSupervisionMonth: monthKey } : prev
+      );
+      showToast(`${targetPatient.name} pulado(a) na sugestão deste mês.`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao pular sugestão de supervisão: " + err.message);
+    }
+  };
+
   const handleAckReadjustmentReminder = async (patientId: string) => {
     const targetPatient = patients.find(p => p.id === patientId);
     if (!targetPatient) return;
@@ -566,16 +593,98 @@ export default function App() {
     const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
     try {
-      await updatePatient(patientId, { readjustmentReminderAckDate: todayIso });
+      await updatePatient(patientId, {
+        readjustmentReminderAckDate: todayIso,
+        manualReadjustmentReminder: false,
+        suggestedReadjustmentValue: undefined,
+      });
       setPatients(prev =>
-        prev.map(p => (p.id === patientId ? { ...p, readjustmentReminderAckDate: todayIso } : p))
+        prev.map(p =>
+          p.id === patientId
+            ? {
+                ...p,
+                readjustmentReminderAckDate: todayIso,
+                manualReadjustmentReminder: false,
+                suggestedReadjustmentValue: undefined,
+              }
+            : p
+        )
       );
       setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId ? { ...prev, readjustmentReminderAckDate: todayIso } : prev
+        prev && prev.id === patientId
+          ? {
+              ...prev,
+              readjustmentReminderAckDate: todayIso,
+              manualReadjustmentReminder: false,
+              suggestedReadjustmentValue: undefined,
+            }
+          : prev
       );
       showToast(`Lembrete de reajuste de ${targetPatient.name} reiniciado para 1 ano.`);
     } catch (err: any) {
       setErrorMsg("Erro ao atualizar lembrete de reajuste: " + err.message);
+    }
+  };
+
+  const handleAddManualReadjustment = async (patientId: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    try {
+      await updatePatient(patientId, { manualReadjustmentReminder: true });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, manualReadjustmentReminder: true } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, manualReadjustmentReminder: true } : prev
+      );
+      showToast(`${targetPatient.name} adicionado(a) à lista de reajuste.`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao adicionar paciente ao reajuste: " + err.message);
+    }
+  };
+
+  const handleRemoveManualReadjustment = async (patientId: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    try {
+      await updatePatient(patientId, {
+        manualReadjustmentReminder: false,
+        suggestedReadjustmentValue: undefined,
+      });
+      setPatients(prev =>
+        prev.map(p =>
+          p.id === patientId
+            ? { ...p, manualReadjustmentReminder: false, suggestedReadjustmentValue: undefined }
+            : p
+        )
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId
+          ? { ...prev, manualReadjustmentReminder: false, suggestedReadjustmentValue: undefined }
+          : prev
+      );
+      showToast(`${targetPatient.name} removido(a) da lista de reajuste.`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao remover paciente do reajuste: " + err.message);
+    }
+  };
+
+  const handleUpdateSuggestedReadjustmentValue = async (
+    patientId: string,
+    value: number | undefined
+  ) => {
+    try {
+      await updatePatient(patientId, { suggestedReadjustmentValue: value });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, suggestedReadjustmentValue: value } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, suggestedReadjustmentValue: value } : prev
+      );
+    } catch (err: any) {
+      setErrorMsg("Erro ao salvar sugestão de valor de reajuste: " + err.message);
     }
   };
 
@@ -787,6 +896,7 @@ export default function App() {
     handleSaveSession,
     handleDeleteSession,
     handleToggleSessionPaymentStatus,
+    handleMarkSessionsPaidFromDashboard,
     handleToggleSessionCancellation,
     handleToggleSessionCharge,
     handleUpdateSessionValue,
@@ -800,7 +910,6 @@ export default function App() {
     patients,
     allSessions,
     setAllSessions,
-    patientDashboardSessions,
     setPatientDashboardSessions,
     selectedPatientForDashboard,
     googleAccessToken,
@@ -867,12 +976,14 @@ export default function App() {
         selectedYear={selectedYear}
         selectedMonth={selectedMonth}
         hideValues={hideValues}
+        theme={theme}
         user={user}
         googleAccessToken={googleAccessToken}
         onYearChange={setSelectedYear}
         onMonthChange={setSelectedMonth}
         onOpenNewPatient={() => handleOpenPatientModal()}
         onOpenNewSession={() => handleOpenSessionModal()}
+        onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
         onToggleHideValues={() => setHideValues((prev) => !prev)}
         onReconnectGoogle={handleLoginWithGoogle}
         onLogout={handleLogout}
@@ -930,6 +1041,10 @@ export default function App() {
                   selectedYear={selectedYear}
                   sessions={allSessions}
                   onAckReadjustmentReminder={handleAckReadjustmentReminder}
+                  onAddManualReadjustment={handleAddManualReadjustment}
+                  onRemoveManualReadjustment={handleRemoveManualReadjustment}
+                  onUpdateSuggestedReadjustmentValue={handleUpdateSuggestedReadjustmentValue}
+                  onMarkSessionsPaid={handleMarkSessionsPaidFromDashboard}
                   onSelectPatientByName={(name) => {
                     const pat = patients.find(p => p.name === name);
                     if (pat) {
@@ -1049,6 +1164,7 @@ export default function App() {
                   selectedMonth={selectedMonth}
                   onAddSupervisionForPatient={handleAddSupervisionForPatient}
                   onMarkSupervisionSuggested={handleMarkSupervisionSuggested}
+                  onSkipSupervisionForMonth={handleSkipSupervisionForMonth}
                   onSelectPatientByName={(name) => {
                     const pat = patients.find(p => p.name === name);
                     if (pat) {

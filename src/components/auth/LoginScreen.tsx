@@ -17,7 +17,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ errorMsg, onLogin }) =
     <div className="card" style={{ width: "100%", maxWidth: "440px", padding: "2.5rem", textAlign: "center", display: "flex", flexDirection: "column", gap: "1.5rem", boxShadow: "var(--shadow-glow)", border: "1px solid rgba(56, 189, 248, 0.2)" }}>
       <div>
         <span style={{ fontSize: "3rem", display: "block", marginBottom: "1rem" }}>🔒</span>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: "800", margin: 0, background: "var(--accent-primary-gradient)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Sistema de Gestão</h1>
+        <h1 style={{ fontSize: "1.75rem", fontWeight: "800", margin: 0, background: "var(--accent-primary-gradient)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Sistema de Gestão - Clínica de Psicanálise</h1>
         <p style={{ fontSize: "0.9rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>Acesso Restrito</p>
       </div>
 

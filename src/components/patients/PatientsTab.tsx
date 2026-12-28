@@ -31,7 +31,7 @@ export function PatientsTab({
   isFromDecember2026Onwards = false
 }: PatientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'particular' | 'social_clinic' | 'integrando_ser' | 'training_student' | 'supervision'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'particular' | 'social_clinic' | 'integrando_ser' | 'training_student' | 'supervision' | 'presencial'>('all');
 
   const effectiveCategoryFilter =
     isFromDecember2026Onwards && categoryFilter === 'integrando_ser' ? 'all' : categoryFilter;
@@ -42,7 +42,9 @@ export function PatientsTab({
     .filter(
       p =>
         effectiveCategoryFilter === 'all' ||
-        getEffectivePatientOrigin(p, isFromDecember2026Onwards) === effectiveCategoryFilter
+        (effectiveCategoryFilter === 'presencial'
+          ? p.format === 'presencial'
+          : getEffectivePatientOrigin(p, isFromDecember2026Onwards) === effectiveCategoryFilter)
     )
     .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
@@ -53,7 +55,8 @@ export function PatientsTab({
           { key: 'particular', label: 'Particular' },
           { key: 'social_clinic', label: 'Clínica Social' },
           { key: 'training_student', label: 'Aluno em Formação' },
-          { key: 'supervision', label: 'Supervisão' }
+          { key: 'supervision', label: 'Supervisão' },
+          { key: 'presencial', label: 'Presencial' }
         ]
       : [
           { key: 'all', label: 'Todas as Categorias' },
@@ -61,9 +64,10 @@ export function PatientsTab({
           { key: 'social_clinic', label: 'Clínica Social' },
           { key: 'integrando_ser', label: 'Integrando Ser' },
           { key: 'training_student', label: 'Aluno em Formação' },
-          { key: 'supervision', label: 'Supervisão' }
+          { key: 'supervision', label: 'Supervisão' },
+          { key: 'presencial', label: 'Presencial' }
         ]
-  ) as readonly { key: 'all' | 'particular' | 'social_clinic' | 'integrando_ser' | 'training_student' | 'supervision'; label: string }[];
+  ) as readonly { key: 'all' | 'particular' | 'social_clinic' | 'integrando_ser' | 'training_student' | 'supervision' | 'presencial'; label: string }[];
 
   return (
     <div>
@@ -155,7 +159,9 @@ export function PatientsTab({
             {categories.map((cat) => {
               const count = cat.key === 'all'
                 ? statusPatients.length
-                : statusPatients.filter(p => getEffectivePatientOrigin(p, isFromDecember2026Onwards) === cat.key).length;
+                : cat.key === 'presencial'
+                  ? statusPatients.filter(p => p.format === 'presencial').length
+                  : statusPatients.filter(p => getEffectivePatientOrigin(p, isFromDecember2026Onwards) === cat.key).length;
               const isSelected = effectiveCategoryFilter === cat.key;
               return (
                 <button

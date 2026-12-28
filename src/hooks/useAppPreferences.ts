@@ -14,9 +14,19 @@ export function useAppPreferences() {
     return localStorage.getItem("hide_values") === "true";
   });
 
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const saved = localStorage.getItem("app_theme");
+    return saved === "dark" ? "dark" : "light";
+  });
+
   useEffect(() => {
     localStorage.setItem("hide_values", String(hideValues));
   }, [hideValues]);
+
+  useEffect(() => {
+    localStorage.setItem("app_theme", theme);
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     localStorage.setItem("active_tab", activeTab);
@@ -30,5 +40,5 @@ export function useAppPreferences() {
     }).format(val);
   };
 
-  return { activeTab, setActiveTab, hideValues, setHideValues, formatCurrency };
+  return { activeTab, setActiveTab, hideValues, setHideValues, theme, setTheme, formatCurrency };
 }

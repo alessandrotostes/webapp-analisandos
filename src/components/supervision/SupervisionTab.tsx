@@ -14,6 +14,7 @@ interface SupervisionTabProps {
   onSelectPatientByName?: (name: string) => void;
   onAddSupervisionForPatient?: (patientId: string, date: string) => Promise<void>;
   onMarkSupervisionSuggested?: (patientIds: string[], monthKey: string) => void;
+  onSkipSupervisionForMonth?: (patientId: string, monthKey: string) => Promise<void>;
 }
 
 interface PatientSupervisionMetrics {
@@ -80,6 +81,13 @@ function addMonthsToMonthKey(monthKey: string, monthsToAdd: number): string {
   return `${ny}-${String(nm).padStart(2, '0')}`;
 }
 
+function normalizeText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 export function SupervisionTab({
   hideValues,
   patients,
@@ -88,9 +96,11 @@ export function SupervisionTab({
   selectedMonth,
   onSelectPatientByName,
   onAddSupervisionForPatient,
-  onMarkSupervisionSuggested
+  onMarkSupervisionSuggested,
+  onSkipSupervisionForMonth
 }: SupervisionTabProps) {
-  const [rightSortMode, setRightSortMode] = useState<'by_tenure' | 'by_count'>('by_tenure');
+  const [rightSortMode, setRightSortMode] = useState<'by_tenure' | 'by_count' | 'never' | 'longest_wait'>('by_tenure');
+  const [rightSearchTerm, setRightSearchTerm] = useState('');
   const [doneModalPatient, setDoneModalPatient] = useState<Patient | null>(null);
   const [doneDate, setDoneDate] = useState<string>('');
   const [savingDone, setSavingDone] = useState(false);
@@ -210,6 +220,14 @@ export function SupervisionTab({
         .filter(item => !alreadyDoneIds.has(item.patient.id || item.patient.name))
         .sort((a, b) => {
           const isDeferred = (item: typeof a) => {
+            const manualSkip = item.patient.skippedSupervisionMonth;
+            if (manualSkip && monthKey >= manualSkip) {
+              const wasDoneAfterManualSkip = !!item.simLastSup && item.simLastSup.slice(0, 7) >= manualSkip;
+              if (!wasDoneAfterManualSkip && monthKey < addMonthsToMonthKey(manualSkip, 12)) {
+                return true;
+              }
+            }
+
             const skippedMonth = item.patient.lastSuggestedSupervisionMonth;
             if (!skippedMonth || skippedMonth >= monthKey) return false;
             const wasDoneInOrAfterSkipped = !!item.simLastSup && item.simLastSup.slice(0, 7) >= skippedMonth;
@@ -224,8 +242,8 @@ export function SupervisionTab({
 
           // Se ambos adiados, quem foi adiado há mais tempo volta antes
           if (aDeferred === 1 && bDeferred === 1) {
-            const aSkip = a.patient.lastSuggestedSupervisionMonth || '';
-            const bSkip = b.patient.lastSuggestedSupervisionMonth || '';
+            const aSkip = a.patient.skippedSupervisionMonth || a.patient.lastSuggestedSupervisionMonth || '';
+            const bSkip = b.patient.skippedSupervisionMonth || b.patient.lastSuggestedSupervisionMonth || '';
             if (aSkip !== bSkip) return aSkip.localeCompare(bSkip);
           }
 
@@ -291,11 +309,17 @@ export function SupervisionTab({
 
   useMarkSupervisionSuggested(currentMonthIdsToMark, currentMonthKey, onMarkSupervisionSuggested);
 
+  const filteredRightMetrics = useMemo(() => {
+    const q = normalizeText(rightSearchTerm.trim());
+    if (!q) return patientMetrics;
+    return patientMetrics.filter(m => normalizeText(m.patient.name).includes(q));
+  }, [patientMetrics, rightSearchTerm]);
+
   // Coluna direita: pacientes com mais supervisões, separados por ano de início em análise (mais antigos primeiro)
   const groupedByStartYear = useMemo(() => {
     const groups = new Map<string, PatientSupervisionMetrics[]>();
 
-    patientMetrics.forEach(m => {
+    filteredRightMetrics.forEach(m => {
       const yearKey = m.firstSessionDate ? m.firstSessionDate.split('-')[0] : 'Sem data inicial';
       const list = groups.get(yearKey) || [];
       list.push(m);
@@ -320,11 +344,32 @@ export function SupervisionTab({
           return a.patient.name.localeCompare(b.patient.name);
         })
       }));
-  }, [patientMetrics]);
+  }, [filteredRightMetrics]);
 
-  // Ranking geral da coluna direita (mais supervisões primeiro, desempate por mais tempo em análise)
-  const mostSupervisedFlat = useMemo(() => {
-    return [...patientMetrics].sort((a, b) => {
+  // Lista plana da coluna direita de acordo com o filtro selecionado
+  const rightFlatList = useMemo(() => {
+    if (rightSortMode === 'never') {
+      return filteredRightMetrics
+        .filter(m => m.supervisionsCount === 0)
+        .sort((a, b) => {
+          const aFirst = a.firstSessionDate || '9999-12-31';
+          const bFirst = b.firstSessionDate || '9999-12-31';
+          if (aFirst !== bFirst) return aFirst.localeCompare(bFirst);
+          return a.patient.name.localeCompare(b.patient.name);
+        });
+    }
+    if (rightSortMode === 'longest_wait') {
+      return [...filteredRightMetrics].sort((a, b) => {
+        const aWait = a.lastSupervisionDate || a.firstSessionDate || '9999-12-31';
+        const bWait = b.lastSupervisionDate || b.firstSessionDate || '9999-12-31';
+        if (aWait !== bWait) return aWait.localeCompare(bWait);
+        if (a.supervisionsCount !== b.supervisionsCount) {
+          return a.supervisionsCount - b.supervisionsCount;
+        }
+        return a.patient.name.localeCompare(b.patient.name);
+      });
+    }
+    return [...filteredRightMetrics].sort((a, b) => {
       if (b.supervisionsCount !== a.supervisionsCount) {
         return b.supervisionsCount - a.supervisionsCount;
       }
@@ -333,66 +378,69 @@ export function SupervisionTab({
       if (aFirst !== bFirst) return aFirst.localeCompare(bFirst);
       return a.patient.name.localeCompare(b.patient.name);
     });
-  }, [patientMetrics]);
+  }, [filteredRightMetrics, rightSortMode]);
 
   const neverSupervisedCount = patientMetrics.filter(m => m.supervisionsCount === 0).length;
   const totalSupervisionsDone = patientMetrics.reduce((sum, m) => sum + m.supervisionsCount, 0);
 
-  const renderPatientNameWithStatus = (patient: Patient, isDone: boolean) => {
+  const renderPatientName = (patient: Patient) => {
     const displayName = hideValues ? 'Analisando Oculto' : patient.name;
+    if (!onSelectPatientByName) {
+      return <strong style={{ color: 'var(--text-primary)', fontSize: '0.92rem' }}>{displayName}</strong>;
+    }
     return (
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-        {!onSelectPatientByName ? (
-          <strong style={{ color: 'var(--text-primary)', fontSize: '0.92rem' }}>{displayName}</strong>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onSelectPatientByName(patient.name)}
-            style={{
-              background: 'none',
-              border: 'none',
-              padding: 0,
-              margin: 0,
-              color: 'var(--accent-primary)',
-              fontWeight: 700,
-              fontSize: '0.92rem',
-              cursor: 'pointer',
-              textDecoration: 'underline',
-              textAlign: 'left',
-              fontFamily: 'inherit'
-            }}
-            title={`Abrir prontuário de ${displayName}`}
-          >
-            {displayName}
-          </button>
-        )}
-        {onAddSupervisionForPatient && patient.id && (
-          <button
-            type="button"
-            onClick={() => handleOpenDoneModal(patient)}
-            style={{
-              background: isDone ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
-              border: `1px solid ${isDone ? 'rgba(16, 185, 129, 0.45)' : 'rgba(239, 68, 68, 0.45)'}`,
-              color: isDone ? 'var(--accent-success)' : 'var(--accent-danger)',
-              borderRadius: '6px',
-              padding: '0.15rem 0.5rem',
-              fontSize: '0.68rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              letterSpacing: '0.03em',
-              fontFamily: 'inherit',
-              transition: 'var(--transition-smooth)'
-            }}
-            title={
-              isDone
-                ? `Supervisão registrada — clique para registrar outra data para ${displayName}`
-                : `Clique para registrar supervisão realizada para ${displayName}`
-            }
-          >
-            {isDone ? 'FEITO' : 'A FAZER'}
-          </button>
-        )}
-      </div>
+      <button
+        type="button"
+        onClick={() => onSelectPatientByName(patient.name)}
+        style={{
+          background: 'none',
+          border: 'none',
+          padding: 0,
+          margin: 0,
+          color: 'var(--accent-primary)',
+          fontWeight: 700,
+          fontSize: '0.92rem',
+          cursor: 'pointer',
+          textDecoration: 'underline',
+          textAlign: 'left',
+          fontFamily: 'inherit'
+        }}
+        title={`Abrir prontuário de ${displayName}`}
+      >
+        {displayName}
+      </button>
+    );
+  };
+
+  const renderRegisterButton = (
+    patient: Patient,
+    options: { label?: string; tone?: 'success' | 'subtle' } = {}
+  ) => {
+    if (!onAddSupervisionForPatient || !patient.id) return null;
+    const displayName = hideValues ? 'Analisando Oculto' : patient.name;
+    const { label = '+ Registrar', tone = 'subtle' } = options;
+    const isSuccess = tone === 'success';
+    return (
+      <button
+        type="button"
+        onClick={() => handleOpenDoneModal(patient)}
+        style={{
+          background: isSuccess ? 'rgba(16, 185, 129, 0.14)' : 'rgba(56, 189, 248, 0.1)',
+          border: `1px solid ${isSuccess ? 'rgba(16, 185, 129, 0.45)' : 'rgba(56, 189, 248, 0.35)'}`,
+          color: isSuccess ? 'var(--accent-success)' : 'var(--accent-primary)',
+          borderRadius: '6px',
+          padding: '0.2rem 0.55rem',
+          fontSize: '0.7rem',
+          fontWeight: 700,
+          cursor: 'pointer',
+          fontFamily: 'inherit',
+          transition: 'var(--transition-smooth)',
+          whiteSpace: 'nowrap'
+        }}
+        title={`Registrar supervisão realizada para ${displayName}`}
+      >
+        {label}
+      </button>
     );
   };
 
@@ -433,29 +481,52 @@ export function SupervisionTab({
                 Nenhum analisando ativo encontrado para o planejamento de supervisão.
               </p>
             ) : (
-              monthlySchedule.map((monthBlock, mIdx) => (
+              monthlySchedule.map((monthBlock, mIdx) => {
+                const doneInBlockCount = monthBlock.picks.filter(p => !!p.alreadyDoneInMonth).length;
+                return (
                 <div
                   key={monthBlock.monthKey}
                   style={{
                     padding: '0.9rem',
                     borderRadius: '10px',
-                    border: mIdx === 0 ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid var(--border-color)',
-                    background: mIdx === 0 ? 'rgba(56, 189, 248, 0.05)' : 'var(--bg-main)'
+                    border: mIdx === 0 ? '1px solid rgba(56, 189, 248, 0.5)' : '1px dashed var(--border-color)',
+                    background: mIdx === 0 ? 'rgba(56, 189, 248, 0.06)' : 'var(--bg-main)',
+                    opacity: mIdx === 0 ? 1 : 0.78,
+                    transition: 'var(--transition-smooth)'
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed var(--border-color)', paddingBottom: '0.45rem', marginBottom: '0.65rem' }}>
-                    <strong style={{ fontSize: '0.9rem', color: mIdx === 0 ? 'var(--accent-primary)' : 'var(--text-primary)', textTransform: 'uppercase' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed var(--border-color)', paddingBottom: '0.45rem', marginBottom: '0.65rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: '0.9rem', color: mIdx === 0 ? 'var(--accent-primary)' : 'var(--text-secondary)', textTransform: 'uppercase' }}>
                       📅 {monthBlock.label}
                     </strong>
-                    {mIdx === 0 && (
-                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '999px', background: 'rgba(56, 189, 248, 0.15)', color: 'var(--accent-primary)' }}>
-                        Mês de Referência
+                    {mIdx === 0 ? (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            padding: '0.15rem 0.55rem',
+                            borderRadius: '999px',
+                            background: doneInBlockCount >= 2 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.16)',
+                            color: doneInBlockCount >= 2 ? 'var(--accent-success)' : 'var(--accent-warning)',
+                            border: `1px solid ${doneInBlockCount >= 2 ? 'rgba(16, 185, 129, 0.4)' : 'rgba(245, 158, 11, 0.35)'}`
+                          }}
+                        >
+                          {doneInBlockCount} de 2 feitas
+                        </span>
+                        <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '999px', background: 'rgba(56, 189, 248, 0.15)', color: 'var(--accent-primary)' }}>
+                          Mês de Referência
+                        </span>
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        Previsão
                       </span>
                     )}
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                    {monthBlock.picks.map(({ rank, metrics, alreadyDoneInMonth }) => (
+                    {monthBlock.picks.map(({ metrics, alreadyDoneInMonth }) => (
                       <div
                         key={`${monthBlock.monthKey}-${metrics.patient.id || metrics.patient.name}`}
                         style={{
@@ -470,26 +541,25 @@ export function SupervisionTab({
                           flexWrap: 'wrap'
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', flex: '1 1 200px' }}>
-                          <span
-                            style={{
-                              minWidth: '24px',
-                              height: '24px',
-                              borderRadius: '50%',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '0.75rem',
-                              fontWeight: 700,
-                              background: rank === 1 ? 'rgba(245, 158, 11, 0.18)' : 'rgba(56, 189, 248, 0.15)',
-                              color: rank === 1 ? 'var(--accent-warning)' : 'var(--accent-primary)',
-                              border: `1px solid ${rank === 1 ? 'rgba(245, 158, 11, 0.4)' : 'rgba(56, 189, 248, 0.35)'}`
-                            }}
-                          >
-                            {rank}º
-                          </span>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                            {renderPatientNameWithStatus(metrics.patient, !!alreadyDoneInMonth)}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', flex: '1 1 200px' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              {renderPatientName(metrics.patient)}
+                              {alreadyDoneInMonth && (
+                                <span
+                                  style={{
+                                    fontSize: '0.66rem',
+                                    fontWeight: 700,
+                                    padding: '0.1rem 0.45rem',
+                                    borderRadius: '999px',
+                                    background: 'rgba(16, 185, 129, 0.14)',
+                                    color: 'var(--accent-success)',
+                                    border: '1px solid rgba(16, 185, 129, 0.35)'
+                                  }}
+                                >
+                                  Feita em {formatDateBr(alreadyDoneInMonth)}
+                                </span>
+                              )}
+                            </div>
                             <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
                               Em análise desde <strong>{formatDateBr(metrics.firstSessionDate)}</strong>
                               {metrics.firstSessionDate ? ` (${formatDurationMonths(metrics.monthsInAnalysis)})` : ''}
@@ -499,10 +569,9 @@ export function SupervisionTab({
                                 ? `Última supervisão: ${formatDateBr(metrics.lastSupervisionDate)} (há ${formatDurationMonths(metrics.monthsWithoutSupervision)})`
                                 : 'Nunca teve supervisão registrada'}
                             </span>
-                          </div>
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.3rem' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.35rem' }}>
                           <span
                             style={{
                               fontSize: '0.7rem',
@@ -516,17 +585,47 @@ export function SupervisionTab({
                           >
                             {metrics.supervisionsCount} {metrics.supervisionsCount === 1 ? 'supervisão' : 'supervisões'}
                           </span>
-                          {alreadyDoneInMonth && (
-                            <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--accent-success)' }}>
-                              ✅ Feita em {formatDateBr(alreadyDoneInMonth)}
-                            </span>
+                          {mIdx === 0 ? (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                              {!alreadyDoneInMonth && onSkipSupervisionForMonth && metrics.patient.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSkipSupervisionForMonth(metrics.patient.id!, monthBlock.monthKey)}
+                                  title="Pular este analisando na sugestão deste mês e trazer o próximo da fila"
+                                  style={{
+                                    background: 'transparent',
+                                    border: '1px solid var(--border-color)',
+                                    color: 'var(--text-muted)',
+                                    borderRadius: '6px',
+                                    padding: '0.2rem 0.5rem',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    fontFamily: 'inherit'
+                                  }}
+                                >
+                                  Pular
+                                </button>
+                              )}
+                              {renderRegisterButton(metrics.patient, {
+                                label: alreadyDoneInMonth ? '+ Nova data' : '+ Registrar',
+                                tone: alreadyDoneInMonth ? 'subtle' : 'success'
+                              })}
+                            </div>
+                          ) : (
+                            !alreadyDoneInMonth && (
+                              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                                Previsto
+                              </span>
+                            )
                           )}
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </Card>
@@ -534,48 +633,70 @@ export function SupervisionTab({
         {/* COLUNA DIREITA: MAIS SUPERVISIONADOS (SEPARADOS POR DATA DE INÍCIO EM ANÁLISE) */}
         <Card title="Mais Supervisionados — Por Tempo em Análise">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            {/* Busca rápida por nome */}
+            <input
+              type="text"
+              value={rightSearchTerm}
+              onChange={(e) => setRightSearchTerm(e.target.value)}
+              placeholder="Buscar analisando pelo nome..."
+              style={{
+                width: '100%',
+                padding: '0.5rem 0.8rem',
+                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-main)',
+                color: 'var(--text-primary)',
+                fontSize: '0.84rem',
+                fontFamily: 'inherit',
+                outline: 'none'
+              }}
+            />
+
             {/* Alternador de visualização */}
             <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setRightSortMode('by_tenure')}
-                style={{
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  padding: '0.3rem 0.7rem',
-                  borderRadius: '999px',
-                  cursor: 'pointer',
-                  border: rightSortMode === 'by_tenure' ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                  background: rightSortMode === 'by_tenure' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-                  color: rightSortMode === 'by_tenure' ? 'var(--accent-primary)' : 'var(--text-secondary)'
-                }}
-              >
-                Separado por Ano de Início
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightSortMode('by_count')}
-                style={{
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  padding: '0.3rem 0.7rem',
-                  borderRadius: '999px',
-                  cursor: 'pointer',
-                  border: rightSortMode === 'by_count' ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                  background: rightSortMode === 'by_count' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-                  color: rightSortMode === 'by_count' ? 'var(--accent-primary)' : 'var(--text-secondary)'
-                }}
-              >
-                Ranking Geral (Mais Supervisões)
-              </button>
+              {(
+                [
+                  { id: 'by_tenure', label: 'Por Ano de Início' },
+                  { id: 'by_count', label: 'Mais Supervisões' },
+                  { id: 'never', label: `Nunca supervisionados (${neverSupervisedCount})` },
+                  { id: 'longest_wait', label: 'Mais tempo sem supervisão' },
+                ] as const
+              ).map((tab) => {
+                const active = rightSortMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setRightSortMode(tab.id)}
+                    style={{
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      padding: '0.3rem 0.7rem',
+                      borderRadius: '999px',
+                      cursor: 'pointer',
+                      fontFamily: 'inherit',
+                      border: active ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                      background: active ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.03)',
+                      color: active ? 'var(--accent-primary)' : 'var(--text-secondary)'
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', maxHeight: '670px', overflowY: 'auto', paddingRight: '0.25rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', maxHeight: '620px', overflowY: 'auto', paddingRight: '0.25rem' }}>
               {patientMetrics.length === 0 ? (
                 <p style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.85rem', textAlign: 'center', margin: '2rem 0' }}>
                   Nenhum analisando ativo encontrado.
                 </p>
               ) : rightSortMode === 'by_tenure' ? (
+                groupedByStartYear.length === 0 ? (
+                  <p style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.85rem', textAlign: 'center', margin: '1.5rem 0' }}>
+                    Nenhum analisando encontrado para "{rightSearchTerm}".
+                  </p>
+                ) : (
                 groupedByStartYear.map((group) => (
                   <div
                     key={group.year}
@@ -614,10 +735,24 @@ export function SupervisionTab({
                           }}
                         >
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.18rem' }}>
-                            {renderPatientNameWithStatus(
-                              m.patient,
-                              (m.patient.supervisions || []).some(s => s.date && s.date.startsWith(currentMonthKey))
-                            )}
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              {renderPatientName(m.patient)}
+                              {(m.patient.supervisions || []).some(s => s.date && s.date.startsWith(currentMonthKey)) && (
+                                <span
+                                  style={{
+                                    fontSize: '0.66rem',
+                                    fontWeight: 700,
+                                    padding: '0.1rem 0.45rem',
+                                    borderRadius: '999px',
+                                    background: 'rgba(16, 185, 129, 0.14)',
+                                    color: 'var(--accent-success)',
+                                    border: '1px solid rgba(16, 185, 129, 0.35)'
+                                  }}
+                                >
+                                  Feita este mês
+                                </span>
+                              )}
+                            </div>
                             <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
                               Início: <strong>{formatDateBr(m.firstSessionDate)}</strong>
                               {m.firstSessionDate ? ` • ${formatDurationMonths(m.monthsInAnalysis)}` : ''}
@@ -629,27 +764,37 @@ export function SupervisionTab({
                             </span>
                           </div>
 
-                          <span
-                            style={{
-                              fontSize: '0.76rem',
-                              fontWeight: 700,
-                              padding: '0.25rem 0.65rem',
-                              borderRadius: '999px',
-                              background: m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255, 255, 255, 0.05)',
-                              color: m.supervisionsCount > 0 ? 'var(--accent-success)' : 'var(--text-muted)',
-                              border: `1px solid ${m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.35)' : 'var(--border-color)'}`
-                            }}
-                          >
-                            {m.supervisionsCount} {m.supervisionsCount === 1 ? 'supervisão' : 'supervisões'}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <span
+                              style={{
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                padding: '0.2rem 0.58rem',
+                                borderRadius: '999px',
+                                background: m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255, 255, 255, 0.05)',
+                                color: m.supervisionsCount > 0 ? 'var(--accent-success)' : 'var(--text-muted)',
+                                border: `1px solid ${m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.35)' : 'var(--border-color)'}`
+                              }}
+                            >
+                              {m.supervisionsCount} {m.supervisionsCount === 1 ? 'supervisão' : 'supervisões'}
+                            </span>
+                            {renderRegisterButton(m.patient)}
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
                 ))
+                )
+              ) : rightFlatList.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.85rem', textAlign: 'center', margin: '1.5rem 0' }}>
+                  {rightSearchTerm.trim()
+                    ? `Nenhum analisando encontrado para "${rightSearchTerm}".`
+                    : 'Todos os analisandos ativos já tiveram pelo menos uma supervisão registrada.'}
+                </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                  {mostSupervisedFlat.map((m, idx) => (
+                  {rightFlatList.map((m, idx) => (
                     <div
                       key={m.patient.id || m.patient.name}
                       style={{
@@ -669,10 +814,24 @@ export function SupervisionTab({
                           #{idx + 1}
                         </span>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.18rem' }}>
-                          {renderPatientNameWithStatus(
-                            m.patient,
-                            (m.patient.supervisions || []).some(s => s.date && s.date.startsWith(currentMonthKey))
-                          )}
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            {renderPatientName(m.patient)}
+                            {(m.patient.supervisions || []).some(s => s.date && s.date.startsWith(currentMonthKey)) && (
+                              <span
+                                style={{
+                                  fontSize: '0.66rem',
+                                  fontWeight: 700,
+                                  padding: '0.1rem 0.45rem',
+                                  borderRadius: '999px',
+                                  background: 'rgba(16, 185, 129, 0.14)',
+                                  color: 'var(--accent-success)',
+                                  border: '1px solid rgba(16, 185, 129, 0.35)'
+                                }}
+                              >
+                                Feita este mês
+                              </span>
+                            )}
+                          </div>
                           <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
                             Início: <strong>{formatDateBr(m.firstSessionDate)}</strong>
                             {m.firstSessionDate ? ` • ${formatDurationMonths(m.monthsInAnalysis)}` : ''}
@@ -685,19 +844,22 @@ export function SupervisionTab({
                         </div>
                       </div>
 
-                      <span
-                        style={{
-                          fontSize: '0.76rem',
-                          fontWeight: 700,
-                          padding: '0.25rem 0.65rem',
-                          borderRadius: '999px',
-                          background: m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255, 255, 255, 0.05)',
-                          color: m.supervisionsCount > 0 ? 'var(--accent-success)' : 'var(--text-muted)',
-                          border: `1px solid ${m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.35)' : 'var(--border-color)'}`
-                        }}
-                      >
-                        {m.supervisionsCount} {m.supervisionsCount === 1 ? 'supervisão' : 'supervisões'}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            padding: '0.2rem 0.58rem',
+                            borderRadius: '999px',
+                            background: m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255, 255, 255, 0.05)',
+                            color: m.supervisionsCount > 0 ? 'var(--accent-success)' : 'var(--text-muted)',
+                            border: `1px solid ${m.supervisionsCount > 0 ? 'rgba(16, 185, 129, 0.35)' : 'var(--border-color)'}`
+                          }}
+                        >
+                          {m.supervisionsCount} {m.supervisionsCount === 1 ? 'supervisão' : 'supervisões'}
+                        </span>
+                        {renderRegisterButton(m.patient)}
+                      </div>
                     </div>
                   ))}
                 </div>

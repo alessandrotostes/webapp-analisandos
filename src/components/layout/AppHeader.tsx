@@ -1,5 +1,5 @@
 import React from "react";
-import { Eye, EyeOff, LogOut, Plus } from "lucide-react";
+import { Eye, EyeOff, LogOut, Moon, Plus, Sun } from "lucide-react";
 import { Button } from "../ui/Button";
 import { MONTHS_LIST } from "../../utils/financialMetrics";
 
@@ -22,12 +22,14 @@ interface AppHeaderProps {
   selectedYear: number;
   selectedMonth: string;
   hideValues: boolean;
+  theme: "light" | "dark";
   user: { displayName?: string | null; photoURL?: string | null } | null;
   googleAccessToken: string | null;
   onYearChange: (year: number) => void;
   onMonthChange: (month: string) => void;
   onOpenNewPatient: () => void;
   onOpenNewSession: () => void;
+  onToggleTheme: () => void;
   onToggleHideValues: () => void;
   onReconnectGoogle: () => void;
   onLogout: () => void;
@@ -37,12 +39,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   selectedYear,
   selectedMonth,
   hideValues,
+  theme,
   user,
   googleAccessToken,
   onYearChange,
   onMonthChange,
   onOpenNewPatient,
   onOpenNewSession,
+  onToggleTheme,
   onToggleHideValues,
   onReconnectGoogle,
   onLogout,
@@ -55,7 +59,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     <header className="header-banner">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
         <div>
-          <h1 className="header-title">Sistema de Gestão</h1>
+          <h1 className="header-title">Sistema de Gestão - Clínica de Psicanálise</h1>
           <p className="header-subtitle">Controle Clínico e Financeiro</p>
         </div>
         <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -89,6 +93,29 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <Button variant="success" onClick={onOpenNewSession} style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
             <Plus size={16} /> Registrar Sessão
           </Button>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            style={{
+              background: "rgba(255, 255, 255, 0.12)",
+              border: "1px solid rgba(255, 255, 255, 0.2)",
+              color: "white",
+              padding: "0.4rem 0.75rem",
+              borderRadius: "20px",
+              fontSize: "0.75rem",
+              fontWeight: "600",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.35rem",
+              transition: "var(--transition-smooth)",
+              fontFamily: "inherit",
+            }}
+            title={theme === "light" ? "Alternar para tema escuro" : "Alternar para tema claro"}
+          >
+            {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
+            <span>{theme === "light" ? "Escuro" : "Claro"}</span>
+          </button>
           <button
             type="button"
             onClick={onToggleHideValues}
