@@ -1,53 +1,50 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import {
+  assertNoHorizontalOverflow,
+  attachPageErrorGuard,
+  openAuthenticatedApp,
+} from "./helpers";
 
-async function openAuthenticatedApp(page: Page) {
-  await page.addInitScript(() => {
-    (window as any).__E2E_MOCK__ = true;
-    localStorage.setItem("active_tab", "dashboard");
-    localStorage.setItem("hide_values", "false");
-  });
-  await page.goto("/");
-  await expect(page.getByRole("navigation")).toBeVisible({ timeout: 15_000 });
-}
-
-test.describe("WebApp Analisandos — E2E em navegador aberto", () => {
+test.describe("Smoke & Navegação Global — Desktop e Mobile", () => {
   test("tela de login carrega sem erros e sem rolagem horizontal", async ({ page }) => {
-    const errors: string[] = [];
-    page.on("pageerror", (err) => errors.push(err.message));
+    const errors = attachPageErrorGuard(page);
 
     await page.goto("/");
-    await expect(page.getByRole("button", { name: /Entrar com o Google/i })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: /Entrar com o Google/i })).toBeVisible({
+      timeout: 15_000,
+    });
 
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
-    expect(overflow).toBe(false);
+    await assertNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });
 
-  test("navega por todas as abas autenticadas, alterna privacidade e abre/fecha modais com Escape", async ({ page }) => {
-    const errors: string[] = [];
-    page.on("pageerror", (err) => errors.push(err.message));
-
+  test("navega por todas as abas autenticadas, alterna tema e privacidade e fecha modais com Escape", async ({
+    page,
+  }) => {
+    const errors = attachPageErrorGuard(page);
     await openAuthenticatedApp(page);
 
-    // 1. Aba Dashboard
     const nav = page.locator("nav.tab-navigation");
     await expect(nav.getByRole("button", { name: /Dashboard/i })).toBeVisible();
     await expect(nav.getByRole("button", { name: /Analisandos \(3\)/i })).toBeVisible();
 
-    // 2. Aba Analisandos (lista os 3 pacientes do mock)
+    // Aba Analisandos
     await nav.getByRole("button", { name: /Analisandos/i }).click();
+    await expect(page.getByRole("heading", { name: /Controle de Analisandos/i })).toBeVisible();
     await expect(page.getByText("Ana Silva")).toBeVisible();
-    await expect(page.getByText("Bruno Costa")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
 
-    // 3. Aba Repasses
+    // Aba Repasses
     await nav.getByRole("button", { name: /Repasses/i }).click();
-    await expect(page.locator(".container")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Cálculos de Repasses e Reservas/i })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
 
-    // 4. Aba Supervisão
+    // Aba Supervisão
     await nav.getByRole("button", { name: /Supervisão/i }).click();
-    await expect(page.locator(".container")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Planejamento de Supervisão Clínica/i })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
 
-    // 5. Volta ao Dashboard, alterna tema (claro/escuro) e privacidade (hideValues)
+    // Volta ao Dashboard, alterna tema claro <-> escuro
     await nav.getByRole("button", { name: /Dashboard/i }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await page.getByTitle(/Alternar para tema escuro/i).click();
@@ -55,20 +52,23 @@ test.describe("WebApp Analisandos — E2E em navegador aberto", () => {
     await page.getByTitle(/Alternar para tema claro/i).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
+    // Alterna modo privacidade (hideValues)
     await page.getByTitle(/Ocultar valores financeiros/i).click();
     await expect(page.getByText("R$ ••••").first()).toBeVisible();
     await page.getByTitle(/Exibir valores financeiros/i).click();
 
-    // 6. Abre e fecha PatientModal e SessionModal com Escape (testa useEscapeKey)
+    // Abre e fecha modais globais com Escape (testa useEscapeKey)
     await page.getByRole("button", { name: /Novo Analisando/i }).click();
-    await expect(page.getByRole("heading", { name: /Novo Analisando|Cadastrar|Paciente/i }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Novo Analisando/i })).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: /Novo Analisando/i })).toBeHidden();
 
     await page.getByRole("button", { name: /Registrar Sessão/i }).click();
+    await expect(page.getByRole("heading", { name: /Novo Atendimento/i })).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: /Novo Atendimento/i })).toBeHidden();
 
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
-    expect(overflow).toBe(false);
+    await assertNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });
 });
