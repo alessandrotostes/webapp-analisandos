@@ -19,7 +19,7 @@ import type {
   QueryDocumentSnapshot
 } from 'firebase/firestore';
 import { db } from '../../config/firebase-config';
-import type { RentLog, Session, Patient } from '../../types';
+import type { Session, Patient } from '../../types';
 import { getE2EMockStore, isE2EMockEnabled } from './e2eMock';
 
 // Helper para remover campos com valor undefined (que o Firestore rejeita com erro)
@@ -36,44 +36,6 @@ function sanitizeForFirestore<T extends Record<string, any>>(obj: T, forUpdate =
     }
   }
   return result;
-}
-
-// ==========================================
-// SERVIÇO GERAL DE SEED (CARGA INICIAL)
-// ==========================================
-
-export async function isDatabaseSeeded(): Promise<boolean> {
-  const sessionsRef = collection(db, 'sessions');
-  const q = query(sessionsRef, limit(1));
-  const querySnapshot = await getDocs(q);
-  return !querySnapshot.empty;
-}
-
-export async function seedCollectionInBatches<T extends DocumentData>(
-  collectionName: string,
-  dataList: T[]
-): Promise<void> {
-  if (dataList.length === 0) return;
-
-  const BATCH_LIMIT = 450;
-  let batch = writeBatch(db);
-  let count = 0;
-
-  for (const item of dataList) {
-    const docRef = doc(collection(db, collectionName));
-    batch.set(docRef, item);
-    count++;
-
-    if (count >= BATCH_LIMIT) {
-      await batch.commit();
-      batch = writeBatch(db);
-      count = 0;
-    }
-  }
-
-  if (count > 0) {
-    await batch.commit();
-  }
 }
 
 // ==========================================
@@ -267,21 +229,6 @@ export async function deleteSession(id: string): Promise<void> {
   }
   const docRef = doc(db, 'sessions', id);
   await deleteDoc(docRef);
-}
-
-// ==========================================
-// SERVIÇOS DE ALUGUEL (RENT LOGS)
-// ==========================================
-
-export async function getRentLogs() {
-  const rentLogsRef = collection(db, 'rent_logs');
-  const q = query(rentLogsRef, orderBy('valuePaid', 'desc'));
-  const snapshot = await getDocs(q);
-
-  return snapshot.docs.map((docSnapshot) => ({
-    id: docSnapshot.id,
-    ...(docSnapshot.data() as Omit<RentLog, 'id'>)
-  }));
 }
 
 export async function getUpcomingSessions(todayStr: string, nextWeekStr: string): Promise<Session[]> {

@@ -6,16 +6,13 @@ import {
   deletePatient,
   updatePatientNameInRelatedDocs,
   getSessions,
-  addSession,
   updateSession,
-  deleteSession,
   getUpcomingSessions,
   getSupervisionWeekStatuses,
   saveSupervisionWeekStatus
 } from './services/firebase/firestoreService';
 import type { Session, Patient, RateReadjustment, PatientSupervision } from './types';
 import { LayoutDashboard, Users, Landmark, ClipboardCheck } from 'lucide-react';
-import { enviarTransacaoParaGastos } from './services/integrationService';
 import {
   createGoogleCalendarEvent as createGCalEvent,
   updateGoogleCalendarEvent as updateGCalEvent,
@@ -26,6 +23,7 @@ import { AppHeader } from './components/layout/AppHeader';
 import { computeFinancialSummary } from './utils/financialMetrics';
 import { useAppAuth } from './hooks/useAppAuth';
 import { useAppPreferences } from './hooks/useAppPreferences';
+import { useSessionActions } from './hooks/useSessionActions';
 
 // Importações dos Componentes Refatorados (Modulares e Responsivos)
 import { PatientModal } from './components/modals/PatientModal';
@@ -38,11 +36,7 @@ import { SupervisionTab } from './components/supervision/SupervisionTab';
 import { ConfirmModal } from './components/ui/ConfirmModal';
 import {
   INTEGRANDO_SER_CUTOFF_DATE,
-  isDateFromDecember2026Onwards,
-  getEffectivePatientOrigin,
-  getEffectiveSessionPatientType,
   getLatestActiveReadjustmentRate,
-  getEffectivePatientRateForDate
 } from './utils/patientOrigin';
 
 
@@ -169,22 +163,7 @@ export default function App() {
     packageSize: 4
   });
 
-  const [showSessionModal, setShowSessionModal] = useState(false);
-  const [editingSession, setEditingSession] = useState<Session | null>(null);
-  const [sessionForm, setSessionForm] = useState<Omit<Session, 'id'>>({
-    patientName: '',
-    date: new Date().toISOString().split('T')[0],
-    paymentInfo: '',
-    duration: 1.0,
-    modality: 'online',
-    patientType: 'particular',
-    sessionValue: 150,
-    isPaid: false,
-    isPackage: false
-  });
-
   const [savingPatient, setSavingPatient] = useState(false);
-  const [savingSession, setSavingSession] = useState(false);
 
   // States do Prontuário / Dashboard do Paciente
   const [selectedPatientForDashboard, setSelectedPatientForDashboard] = useState<Patient | null>(() => {
@@ -796,364 +775,45 @@ export default function App() {
     );
   };
 
-  // ==========================================
-  // OPERAÇÕES CRUD - SESSIONS (SESSÕES)
-  // ==========================================
-
-  const handleOpenSessionModal = (session?: Session) => {
-    if (session) {
-      setEditingSession(session);
-      const matchedPatient = patients.find(p => p.name === session.patientName);
-      setSessionForm({
-        patientName: session.patientName,
-        date: session.date,
-        paymentInfo: session.paymentInfo || '',
-        duration: session.duration,
-        modality: (session.modality === 'presencial' || session.modality === 'online') ? session.modality : (matchedPatient?.format || 'online'),
-        patientType: getEffectiveSessionPatientType(session, matchedPatient),
-        sessionValue: session.sessionValue !== undefined ? session.sessionValue : 0,
-        isPaid: session.isPaid !== undefined ? session.isPaid : false,
-        isPackage: session.isPackage !== undefined ? session.isPackage : false,
-        packageSessionIndex: session.packageSessionIndex,
-        packageTotalSessions: session.packageTotalSessions
-      });
-    } else {
-      const activePatientsList = patients
-        .filter(p => p.status === 'active')
-        .sort((a, b) => a.name.localeCompare(b.name));
-      const firstPat = selectedPatientForDashboard || activePatientsList[0] || patients[0];
-      const defaultDate = new Date().toISOString().split('T')[0];
-      setEditingSession(null);
-      setSessionForm({
-        patientName: firstPat?.name || '',
-        date: defaultDate,
-        paymentInfo: '',
-        duration: 1.0,
-        modality: firstPat?.format || 'online',
-        patientType: firstPat ? getEffectivePatientOrigin(firstPat, isDateFromDecember2026Onwards(defaultDate)) : 'particular',
-        sessionValue: firstPat ? getEffectivePatientRateForDate(firstPat, defaultDate) : 150,
-        isPaid: false,
-        isPackage: false,
-        packageTotalSessions: undefined,
-        packageSessionIndex: undefined
-      });
-    }
-    setShowSessionModal(true);
-  };
-
-  // Autopreenchimento de modalidade e valor padrão baseado no paciente escolhido
-  const handleSessionPatientChange = (name: string) => {
-    const matched = patients.find(p => p.name === name);
-    setSessionForm(prev => ({
-      ...prev,
-      patientName: name,
-      modality: matched ? matched.format : 'online',
-      patientType: matched ? getEffectivePatientOrigin(matched, isDateFromDecember2026Onwards(prev.date)) : 'particular',
-      sessionValue: matched ? getEffectivePatientRateForDate(matched, prev.date) : 150
-    }));
-  };
-
-  const handleSaveSession = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!sessionForm.patientName || savingSession) return;
-
-    setSavingSession(true);
-    try {
-      // Cria payload limpo sem chaves undefined que o Firestore não aceita
-      const payload: Record<string, any> = {};
-      Object.entries(sessionForm).forEach(([key, val]) => {
-        if (val !== undefined) {
-          payload[key] = val;
-        }
-      });
-
-      if (editingSession?.id) {
-        // EDIÇÃO: atualiza no Firestore e sincroniza com Google Calendar
-        await updateSession(editingSession.id, payload as Partial<Session>);
-
-        // Se a sessão tem um eventId vinculado, atualiza o evento no Google
-        if (googleAccessToken && editingSession.googleEventId) {
-          await updateGoogleCalendarEvent(editingSession.googleEventId, payload as Session);
-        }
-      } else {
-        // CRIAÇÃO: salva no Firestore e cria evento no Google Calendar
-        const newSessionData = payload as Session;
-        const firestoreId = await addSession(newSessionData);
-
-        if (googleAccessToken) {
-          const eventId = await createGoogleCalendarEvent(newSessionData);
-          if (eventId && firestoreId) {
-            // Vincula o eventId do Google ao registro no Firestore
-            await updateSession(firestoreId, { googleEventId: eventId });
-          }
-        }
-      }
-      setShowSessionModal(false);
-      await loadAllSessionsForSelectedMonth();
-      await loadUpcomingSessionsData();
-      if (selectedPatientForDashboard) {
-        await loadPatientDashboardSessions(selectedPatientForDashboard.name);
-      }
-    } catch (err: any) {
-      setErrorMsg("Erro ao salvar sessão: " + err.message);
-    } finally {
-      setSavingSession(false);
-    }
-  };
-
-  const handleDeleteSession = (id: string) => {
-    showConfirm(
-      "Deseja excluir este registro de sessão?",
-      async () => {
-        try {
-          // Busca a sessão para verificar se tem eventId vinculado ao Google
-          const sessionToDelete = allSessions.find(s => s.id === id);
-          if (sessionToDelete?.googleEventId && googleAccessToken) {
-            await deleteGoogleCalendarEvent(sessionToDelete.googleEventId);
-          }
-
-          await deleteSession(id);
-          loadAllSessionsForSelectedMonth();
-          loadUpcomingSessionsData();
-          if (selectedPatientForDashboard) {
-            loadPatientDashboardSessions(selectedPatientForDashboard.name);
-          }
-        } catch (err: any) {
-          setErrorMsg("Erro ao excluir sessão: " + err.message);
-        }
-      }
-    );
-  };
-
-  const handleToggleSessionPaymentStatus = async (session: Session) => {
-    if (!session.id) return;
-    try {
-      let updates: Partial<Session> = {};
-
-      if (!session.isPaid && !session.isPackage) {
-        if (session.packageTotalSessions && session.packageTotalSessions > 0) {
-          // Sessão de pacote pré-configurada não paga → Pacote (paga)
-          updates = {
-            isPaid: false,
-            isPackage: true,
-            packageTotalSessions: session.packageTotalSessions,
-            packageSessionIndex: session.packageSessionIndex || 1
-          };
-        } else {
-          // Sessão comum não paga → Paga
-          updates = { isPaid: true, isPackage: false };
-        }
-      } else if (session.isPaid && !session.isPackage) {
-        // Pago → Pacote
-        const patientSessions = patientDashboardSessions
-          .filter(s => (!s.isCancelled || s.isCharged) && s.date && s.date <= session.date)
-          .sort((a, b) => a.date.localeCompare(b.date));
-        const prevPackageCount = patientSessions.filter(s => s.isPackage && s.id !== session.id).length;
-        const total = session.packageTotalSessions || selectedPatientForDashboard?.packageSize || 4;
-        const index = session.packageSessionIndex || ((prevPackageCount % total) + 1);
-
-        updates = {
-          isPaid: false,
-          isPackage: true,
-          packageTotalSessions: total,
-          packageSessionIndex: index
-        };
-      } else {
-        // Pacote (pago) → Não Pago (preservando contadores do pacote caso tenha sido configurado)
-        updates = {
-          isPaid: false,
-          isPackage: false
-        };
-      }
-
-      await updateSession(session.id, updates);
-
-      // Atualiza o estado das sessões no dashboard (otimista)
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === session.id ? { ...s, ...updates } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao alterar status de pagamento da sessão: " + err.message);
-    }
-  };
-
-  const handleToggleSessionCancellation = async (session: Session) => {
-    if (!session.id) return;
-    try {
-      const newCancelled = !session.isCancelled;
-      const updates: Partial<Session> = {
-        isCancelled: newCancelled,
-        isCharged: false
-      };
-
-      await updateSession(session.id, updates);
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === session.id ? { ...s, isCancelled: newCancelled, isCharged: false } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao alterar status de cancelamento da sessão: " + err.message);
-    }
-  };
-
-  const handleToggleSessionCharge = async (session: Session) => {
-    if (!session.id) return;
-    try {
-      const newCharged = !session.isCharged;
-      const updates: Partial<Session> = {
-        isCharged: newCharged
-      };
-
-      await updateSession(session.id, updates);
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === session.id ? { ...s, ...updates } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao alterar status de cobrança da sessão: " + err.message);
-    }
-  };
-
-  const handleUpdateSessionValue = async (sessionId: string, value: number) => {
-    try {
-      await updateSession(sessionId, { sessionValue: value });
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, sessionValue: value } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar valor da sessão: " + err.message);
-    }
-  };
-
-  const handleUpdateSessionNotes = async (sessionId: string, notes: string) => {
-    try {
-      await updateSession(sessionId, { notes });
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, notes } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-      showToast("Anotações da sessão salvas com sucesso!");
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar anotações da sessão: " + err.message);
-    }
-  };
-
-  const handleUpdateSessionDate = async (sessionId: string, date: string) => {
-    try {
-      await updateSession(sessionId, { date });
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, date } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar data da sessão: " + err.message);
-    }
-  };
-
-  const handleUpdateSessionModality = async (sessionId: string, modality: string) => {
-    try {
-      await updateSession(sessionId, { modality });
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, modality } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar modalidade da sessão: " + err.message);
-    }
-  };
-
-  const handleUpdateSessionPatientType = async (sessionId: string, patientType: string) => {
-    try {
-      await updateSession(sessionId, { patientType });
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, patientType } : s)
-      );
-
-      loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar tipo de paciente da sessão: " + err.message);
-    }
-  };
-
-  const handleToggleSessionRentCancelled = async (sessionId: string, currentVal: boolean) => {
-    try {
-      const newVal = !currentVal;
-      await updateSession(sessionId, { isRentCancelled: newVal });
-
-      setAllSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, isRentCancelled: newVal } : s)
-      );
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, isRentCancelled: newVal } : s)
-      );
-
-            loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao alterar cancelamento do aluguel da sessão: " + err.message);
-    }
-  };
-
-  const handleToggleSessionRentPaid = async (sessionId: string, currentVal: boolean) => {
-    try {
-      const newVal = !currentVal;
-      await updateSession(sessionId, { isRentPaid: newVal });
-
-      setAllSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, isRentPaid: newVal } : s)
-      );
-
-      setPatientDashboardSessions(prev =>
-        prev.map(s => s.id === sessionId ? { ...s, isRentPaid: newVal } : s)
-      );
-
-            loadAllSessionsForSelectedMonth();
-      loadUpcomingSessionsData();
-
-      // INTEGRAÇÃO: Se o aluguel foi marcado como pago, envia o gasto para o controle-de-gastos
-      if (newVal) {
-        const session = allSessions.find(s => s.id === sessionId);
-        if (session) {
-          enviarTransacaoParaGastos({
-            tipo: 'gasto',
-            descricao: `Aluguel Consultório - ${session.patientName}`,
-            valor: 30.00,
-            categoria: 'Aluguel Consultório',
-            metodoPagamento: 'Dinheiro',
-            pago: true,
-            data: session.date
-          });
-        }
-      }
-    } catch (err: any) {
-      setErrorMsg("Erro ao alterar status de pagamento do aluguel da sessão: " + err.message);
-    }
-  };
+  const {
+    showSessionModal,
+    setShowSessionModal,
+    editingSession,
+    savingSession,
+    sessionForm,
+    setSessionForm,
+    handleOpenSessionModal,
+    handleSessionPatientChange,
+    handleSaveSession,
+    handleDeleteSession,
+    handleToggleSessionPaymentStatus,
+    handleToggleSessionCancellation,
+    handleToggleSessionCharge,
+    handleUpdateSessionValue,
+    handleUpdateSessionNotes,
+    handleUpdateSessionDate,
+    handleUpdateSessionModality,
+    handleUpdateSessionPatientType,
+    handleToggleSessionRentCancelled,
+    handleToggleSessionRentPaid,
+  } = useSessionActions({
+    patients,
+    allSessions,
+    setAllSessions,
+    patientDashboardSessions,
+    setPatientDashboardSessions,
+    selectedPatientForDashboard,
+    googleAccessToken,
+    createGoogleCalendarEvent,
+    updateGoogleCalendarEvent,
+    deleteGoogleCalendarEvent,
+    loadAllSessionsForSelectedMonth,
+    loadUpcomingSessionsData,
+    loadPatientDashboardSessions,
+    showConfirm,
+    showToast,
+    setErrorMsg,
+  });
 
   const {
     zenklubTotalFaturado,

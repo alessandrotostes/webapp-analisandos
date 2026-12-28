@@ -1,11 +1,10 @@
 // src/services/firebase/e2eMock.ts
 // Store em memória ativada apenas quando window.__E2E_MOCK__ está presente (testes Playwright).
-import type { Patient, RentLog, Session } from "../../types";
+import type { Patient, Session } from "../../types";
 
 interface MockStore {
   patients: Patient[];
   sessions: Session[];
-  rentLogs: RentLog[];
   supervisionStatuses: Record<string, { isPaid?: boolean; isCancelled?: boolean }>;
   seq: number;
 }
@@ -78,7 +77,6 @@ function defaultSeed(): MockStore {
         patientType: "zenklub",
       },
     ],
-    rentLogs: [],
     supervisionStatuses: {},
   };
 }
