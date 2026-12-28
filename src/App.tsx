@@ -1,17 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   getPatients,
-  addPatient,
   updatePatient,
-  deletePatient,
-  updatePatientNameInRelatedDocs,
   getSessions,
   updateSession,
   getUpcomingSessions,
   getSupervisionWeekStatuses,
   saveSupervisionWeekStatus
 } from './services/firebase/firestoreService';
-import type { Session, Patient, RateReadjustment, PatientSupervision } from './types';
+import type { Session, Patient } from './types';
 import { LayoutDashboard, Users, Landmark, ClipboardCheck } from 'lucide-react';
 import {
   createGoogleCalendarEvent as createGCalEvent,
@@ -24,6 +21,7 @@ import { computeFinancialSummary } from './utils/financialMetrics';
 import { useAppAuth } from './hooks/useAppAuth';
 import { useAppPreferences } from './hooks/useAppPreferences';
 import { useSessionActions } from './hooks/useSessionActions';
+import { usePatientActions } from './hooks/usePatientActions';
 
 // Importações dos Componentes Refatorados (Modulares e Responsivos)
 import { PatientModal } from './components/modals/PatientModal';
@@ -34,10 +32,7 @@ import { PatientDashboard } from './components/patients/PatientDashboard';
 import { TransfersTab } from './components/transfers/TransfersTab';
 import { SupervisionTab } from './components/supervision/SupervisionTab';
 import { ConfirmModal } from './components/ui/ConfirmModal';
-import {
-  INTEGRANDO_SER_CUTOFF_DATE,
-  getLatestActiveReadjustmentRate,
-} from './utils/patientOrigin';
+import { INTEGRANDO_SER_CUTOFF_DATE } from './utils/patientOrigin';
 
 
 
@@ -148,22 +143,7 @@ export default function App() {
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthName);
   
-  // Modais de Criação / Edição
-  const [showPatientModal, setShowPatientModal] = useState(false);
-  const [editingPatient, setEditingPatient] = useState<Patient | null>(null);
-  const [patientForm, setPatientForm] = useState<Omit<Patient, 'id'>>({
-    name: '',
-    origin: 'particular',
-    format: 'online',
-    defaultRate: 150,
-    status: 'active',
-    phone: '',
-    email: '',
-    notes: '',
-    packageSize: 4
-  });
 
-  const [savingPatient, setSavingPatient] = useState(false);
 
   // States do Prontuário / Dashboard do Paciente
   const [selectedPatientForDashboard, setSelectedPatientForDashboard] = useState<Patient | null>(() => {
@@ -189,7 +169,6 @@ export default function App() {
   const [generalEmailText, setGeneralEmailText] = useState('');
   const [generalOriginText, setGeneralOriginText] = useState<'particular' | 'social_clinic' | 'zenklub' | 'integrando_ser' | 'training_student' | 'supervision'>('particular');
   const [generalDefaultRate, setGeneralDefaultRate] = useState<number>(0);
-  const [savingNotes, setSavingNotes] = useState(false);
 
   // States para Repasses & Supervisão e Abas de Pacientes
   const [patientStatusFilterTab, setPatientStatusFilterTab] = useState<'active' | 'paused' | 'ended'>('active');
@@ -413,281 +392,6 @@ export default function App() {
     }
   }, [selectedPatientForDashboard, loadPatientDashboardSessions]);
 
-  const handleSavePatientFicha = async (fichaData: { name: string; initialRate: number; firstSessionDate: string; packageSize?: number }) => {
-    if (!selectedPatientForDashboard?.id || !fichaData.name.trim()) return;
-    setSavingNotes(true);
-    try {
-      const oldName = selectedPatientForDashboard.name;
-      const newName = fichaData.name.trim();
-      if (oldName !== newName) {
-        await updatePatientNameInRelatedDocs(oldName, newName);
-      }
-      const updates: Partial<Patient> = {
-        name: newName,
-        initialRate: fichaData.initialRate,
-        firstSessionDate: fichaData.firstSessionDate,
-        packageSize: fichaData.packageSize || 4
-      };
-      await updatePatient(selectedPatientForDashboard.id, updates);
-      setSelectedPatientForDashboard(prev => prev ? { ...prev, ...updates } : null);
-      loadPatientsData();
-      loadAllSessionsForSelectedMonth();
-      showToast("Ficha do analisando salva com sucesso!");
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar ficha do analisando: " + err.message);
-    } finally {
-      setSavingNotes(false);
-    }
-  };
-
-  const handleSaveGeneralPatientDetails = async () => {
-    if (!selectedPatientForDashboard?.id) return;
-    setSavingNotes(true);
-    try {
-      const updates = {
-        notes: generalNotesText,
-        phone: generalPhoneText,
-        email: generalEmailText,
-        origin: generalOriginText,
-        defaultRate: generalDefaultRate
-      };
-      await updatePatient(selectedPatientForDashboard.id, updates);
-      setSelectedPatientForDashboard(prev => prev ? { ...prev, ...updates } : null);
-      loadPatientsData();
-      showToast("Detalhes do paciente salvos com sucesso!");
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar ficha do analisando: " + err.message);
-    } finally {
-      setSavingNotes(false);
-    }
-  };
-
-  const handleQuickUpdatePatientStatus = async (status: 'active' | 'paused' | 'ended') => {
-    if (!selectedPatientForDashboard?.id) return;
-    try {
-      await updatePatient(selectedPatientForDashboard.id, { status });
-      setSelectedPatientForDashboard(prev => prev ? { ...prev, status } : null);
-      loadPatientsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar status do analisando: " + err.message);
-    }
-  };
-
-  const handleUpdatePatientReadjustments = async (readjustments: RateReadjustment[]) => {
-    if (!selectedPatientForDashboard?.id) return;
-    try {
-      const now = new Date();
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const latestActiveRate = getLatestActiveReadjustmentRate(readjustments, todayIso);
-      const nextDefaultRate =
-        latestActiveRate !== null
-          ? latestActiveRate
-          : (selectedPatientForDashboard.initialRate !== undefined
-              ? selectedPatientForDashboard.initialRate
-              : selectedPatientForDashboard.defaultRate);
-
-      const addedNewReadjustment =
-        readjustments.length > (selectedPatientForDashboard.rateReadjustments?.length || 0);
-
-      const updates: Partial<Patient> = {
-        rateReadjustments: readjustments,
-        defaultRate: nextDefaultRate,
-        ...(addedNewReadjustment && selectedPatientForDashboard.manualReadjustmentReminder
-          ? { manualReadjustmentReminder: false }
-          : {}),
-        ...(addedNewReadjustment && selectedPatientForDashboard.suggestedReadjustmentValue !== undefined
-          ? { suggestedReadjustmentValue: undefined }
-          : {}),
-      };
-
-      await updatePatient(selectedPatientForDashboard.id, updates);
-      setSelectedPatientForDashboard(prev => prev ? { ...prev, ...updates } : null);
-      setGeneralDefaultRate(nextDefaultRate);
-      loadPatientsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar histórico de reajustes: " + err.message);
-      throw err;
-    }
-  };
-
-  const handleUpdatePatientSupervisions = async (supervisions: PatientSupervision[]) => {
-    if (!selectedPatientForDashboard?.id) return;
-    try {
-      await updatePatient(selectedPatientForDashboard.id, { supervisions });
-      setSelectedPatientForDashboard(prev => prev ? { ...prev, supervisions } : null);
-      loadPatientsData();
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar histórico de supervisões: " + err.message);
-      throw err;
-    }
-  };
-
-  const handleAddSupervisionForPatient = async (patientId: string, date: string) => {
-    const targetPatient = patients.find(p => p.id === patientId);
-    if (!targetPatient) return;
-
-    const newEntry: PatientSupervision = {
-      id: Date.now().toString(),
-      date
-    };
-    const updatedSupervisions = [...(targetPatient.supervisions || []), newEntry];
-
-    try {
-      await updatePatient(patientId, { supervisions: updatedSupervisions });
-      setPatients(prev =>
-        prev.map(p => (p.id === patientId ? { ...p, supervisions: updatedSupervisions } : p))
-      );
-      setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId ? { ...prev, supervisions: updatedSupervisions } : prev
-      );
-      showToast(`Supervisão de ${targetPatient.name} registrada com sucesso!`);
-    } catch (err: any) {
-      setErrorMsg("Erro ao registrar supervisão: " + err.message);
-      throw err;
-    }
-  };
-
-  const handleMarkSupervisionSuggested = useCallback(async (patientIds: string[], monthKey: string) => {
-    const toUpdate = patientIds.filter(id => {
-      const p = patients.find(pat => pat.id === id);
-      return p && p.lastSuggestedSupervisionMonth !== monthKey;
-    });
-    if (toUpdate.length === 0) return;
-
-    setPatients(prev =>
-      prev.map(p => (p.id && toUpdate.includes(p.id) ? { ...p, lastSuggestedSupervisionMonth: monthKey } : p))
-    );
-    setSelectedPatientForDashboard(prev =>
-      prev && prev.id && toUpdate.includes(prev.id)
-        ? { ...prev, lastSuggestedSupervisionMonth: monthKey }
-        : prev
-    );
-    Promise.all(
-      toUpdate.map(id => updatePatient(id, { lastSuggestedSupervisionMonth: monthKey }))
-    ).catch(() => {});
-  }, [patients]);
-
-  const handleSkipSupervisionForMonth = async (patientId: string, monthKey: string) => {
-    const targetPatient = patients.find(p => p.id === patientId);
-    if (!targetPatient) return;
-
-    try {
-      await updatePatient(patientId, { skippedSupervisionMonth: monthKey });
-      setPatients(prev =>
-        prev.map(p => (p.id === patientId ? { ...p, skippedSupervisionMonth: monthKey } : p))
-      );
-      setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId ? { ...prev, skippedSupervisionMonth: monthKey } : prev
-      );
-      showToast(`${targetPatient.name} pulado(a) na sugestão deste mês.`);
-    } catch (err: any) {
-      setErrorMsg("Erro ao pular sugestão de supervisão: " + err.message);
-    }
-  };
-
-  const handleAckReadjustmentReminder = async (patientId: string) => {
-    const targetPatient = patients.find(p => p.id === patientId);
-    if (!targetPatient) return;
-
-    const now = new Date();
-    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
-    try {
-      await updatePatient(patientId, {
-        readjustmentReminderAckDate: todayIso,
-        manualReadjustmentReminder: false,
-        suggestedReadjustmentValue: undefined,
-      });
-      setPatients(prev =>
-        prev.map(p =>
-          p.id === patientId
-            ? {
-                ...p,
-                readjustmentReminderAckDate: todayIso,
-                manualReadjustmentReminder: false,
-                suggestedReadjustmentValue: undefined,
-              }
-            : p
-        )
-      );
-      setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId
-          ? {
-              ...prev,
-              readjustmentReminderAckDate: todayIso,
-              manualReadjustmentReminder: false,
-              suggestedReadjustmentValue: undefined,
-            }
-          : prev
-      );
-      showToast(`Lembrete de reajuste de ${targetPatient.name} reiniciado para 1 ano.`);
-    } catch (err: any) {
-      setErrorMsg("Erro ao atualizar lembrete de reajuste: " + err.message);
-    }
-  };
-
-  const handleAddManualReadjustment = async (patientId: string) => {
-    const targetPatient = patients.find(p => p.id === patientId);
-    if (!targetPatient) return;
-
-    try {
-      await updatePatient(patientId, { manualReadjustmentReminder: true });
-      setPatients(prev =>
-        prev.map(p => (p.id === patientId ? { ...p, manualReadjustmentReminder: true } : p))
-      );
-      setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId ? { ...prev, manualReadjustmentReminder: true } : prev
-      );
-      showToast(`${targetPatient.name} adicionado(a) à lista de reajuste.`);
-    } catch (err: any) {
-      setErrorMsg("Erro ao adicionar paciente ao reajuste: " + err.message);
-    }
-  };
-
-  const handleRemoveManualReadjustment = async (patientId: string) => {
-    const targetPatient = patients.find(p => p.id === patientId);
-    if (!targetPatient) return;
-
-    try {
-      await updatePatient(patientId, {
-        manualReadjustmentReminder: false,
-        suggestedReadjustmentValue: undefined,
-      });
-      setPatients(prev =>
-        prev.map(p =>
-          p.id === patientId
-            ? { ...p, manualReadjustmentReminder: false, suggestedReadjustmentValue: undefined }
-            : p
-        )
-      );
-      setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId
-          ? { ...prev, manualReadjustmentReminder: false, suggestedReadjustmentValue: undefined }
-          : prev
-      );
-      showToast(`${targetPatient.name} removido(a) da lista de reajuste.`);
-    } catch (err: any) {
-      setErrorMsg("Erro ao remover paciente do reajuste: " + err.message);
-    }
-  };
-
-  const handleUpdateSuggestedReadjustmentValue = async (
-    patientId: string,
-    value: number | undefined
-  ) => {
-    try {
-      await updatePatient(patientId, { suggestedReadjustmentValue: value });
-      setPatients(prev =>
-        prev.map(p => (p.id === patientId ? { ...p, suggestedReadjustmentValue: value } : p))
-      );
-      setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId ? { ...prev, suggestedReadjustmentValue: value } : prev
-      );
-    } catch (err: any) {
-      setErrorMsg("Erro ao salvar sugestão de valor de reajuste: " + err.message);
-    }
-  };
-
   // ==========================================
   // FUNÇÕES DE DISPARO DE DADOS
   // ==========================================
@@ -800,89 +504,46 @@ export default function App() {
 
 
 
-  // ==========================================
-  // OPERAÇÕES CRUD - PATIENTS (ANALISANDOS)
-  // ==========================================
-
-  const handleOpenPatientModal = (patient?: Patient) => {
-    if (patient) {
-      setEditingPatient(patient);
-      setPatientForm({
-        name: patient.name,
-        origin: patient.origin,
-        format: patient.format,
-        defaultRate: patient.defaultRate,
-        initialRate: patient.initialRate ?? patient.defaultRate,
-        firstSessionDate: patient.firstSessionDate || '',
-        status: patient.status,
-        phone: patient.phone || '',
-        email: patient.email || '',
-        notes: patient.notes || '',
-        packageSize: patient.packageSize || 4
-      });
-    } else {
-      setEditingPatient(null);
-      setPatientForm({
-        name: '',
-        origin: 'particular',
-        format: 'online',
-        defaultRate: 150,
-        initialRate: 150,
-        firstSessionDate: '',
-        status: 'active',
-        phone: '',
-        email: '',
-        notes: '',
-        packageSize: 4
-      });
-    }
-    setShowPatientModal(true);
-  };
-
-  const handleSavePatient = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!patientForm.name || savingPatient) return;
-
-    setSavingPatient(true);
-    try {
-      if (editingPatient?.id) {
-        // Bug fix: se o nome mudou, propagar para sessões e faturas
-        const oldName = editingPatient.name;
-        const newName = patientForm.name;
-        if (oldName !== newName) {
-          await updatePatientNameInRelatedDocs(oldName, newName);
-        }
-        await updatePatient(editingPatient.id, patientForm);
-        // Atualiza também o selectedPatientForDashboard se era o paciente editado
-        if (selectedPatientForDashboard?.id === editingPatient.id) {
-          setSelectedPatientForDashboard(prev => prev ? { ...prev, ...patientForm, id: prev.id } : null);
-        }
-      } else {
-        await addPatient(patientForm as Patient);
-      }
-      setShowPatientModal(false);
-      await loadPatientsData();
-      await loadAllSessionsForSelectedMonth();
-    } catch (err: any) {
-      setErrorMsg("Erro ao salvar analisando: " + err.message);
-    } finally {
-      setSavingPatient(false);
-    }
-  };
-
-  const handleDeletePatient = (id: string) => {
-    showConfirm(
-      "Deseja realmente excluir este analisando? Todos os atendimentos futuros precisarão ser gerenciados manualmente.",
-      async () => {
-        try {
-          await deletePatient(id);
-          loadPatientsData();
-        } catch (err: any) {
-          setErrorMsg("Erro ao excluir analisando: " + err.message);
-        }
-      }
-    );
-  };
+  const {
+    showPatientModal,
+    setShowPatientModal,
+    editingPatient,
+    savingPatient,
+    savingNotes,
+    patientForm,
+    setPatientForm,
+    handleOpenPatientModal,
+    handleSavePatient,
+    handleDeletePatient,
+    handleSavePatientFicha,
+    handleSaveGeneralPatientDetails,
+    handleQuickUpdatePatientStatus,
+    handleUpdatePatientReadjustments,
+    handleUpdatePatientSupervisions,
+    handleAddSupervisionForPatient,
+    handleMarkSupervisionSuggested,
+    handleSkipSupervisionForMonth,
+    handleAckReadjustmentReminder,
+    handleAddManualReadjustment,
+    handleRemoveManualReadjustment,
+    handleUpdateSuggestedReadjustmentValue,
+  } = usePatientActions({
+    patients,
+    setPatients,
+    selectedPatientForDashboard,
+    setSelectedPatientForDashboard,
+    generalNotesText,
+    generalPhoneText,
+    generalEmailText,
+    generalOriginText,
+    generalDefaultRate,
+    setGeneralDefaultRate,
+    loadPatientsData,
+    loadAllSessionsForSelectedMonth,
+    showConfirm,
+    showToast,
+    setErrorMsg,
+  });
 
   const {
     showSessionModal,
