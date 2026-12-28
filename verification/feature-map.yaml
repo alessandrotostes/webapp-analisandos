@@ -77,5 +77,8 @@ features:
     e2e_spec: "tests/sessions-and-transfers.spec.ts"
     files:
       - "src/components/supervision/SupervisionTab.tsx"
+      - "src/components/supervision/SupervisionMonthlyPlanCard.tsx"
+      - "src/components/supervision/SupervisionRankingCard.tsx"
+      - "src/utils/supervisionSchedule.ts"
     invariants:
       - "Status semanal de supervisão é persistido via saveSupervisionWeekStatus."
