@@ -222,8 +222,27 @@ export const AnnualEvolutionCard: React.FC<AnnualEvolutionCardProps> = ({
                 </div>
 
                 {/* Gráfico de Barras Simples (Jan a Dez) */}
-                <div style={{ overflowX: 'auto', paddingBottom: '0.25rem' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(68px, 1fr))', gap: '0.5rem', alignItems: 'end', minHeight: '210px', padding: '1rem 0.5rem 0.5rem 0.5rem', background: 'var(--bg-main)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                <div
+                  style={{
+                    overflowX: 'auto',
+                    WebkitOverflowScrolling: 'touch',
+                    background: 'var(--bg-main)',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(12, minmax(68px, 1fr))',
+                      gap: '0.5rem',
+                      alignItems: 'end',
+                      minHeight: '210px',
+                      minWidth: 'max-content',
+                      width: '100%',
+                      padding: '1rem 0.5rem 0.75rem 0.5rem',
+                    }}
+                  >
                     {monthlyStats.map((m) => {
                       const patHeightPct = maxPatients > 0 ? Math.max((m.patientsCount / maxPatients) * 100, m.patientsCount > 0 ? 8 : 2) : 2;
                       const revHeightPct = maxRevenue > 0 ? Math.max((m.revenue / maxRevenue) * 100, m.revenue > 0 ? 8 : 2) : 2;
@@ -254,8 +273,8 @@ export const AnnualEvolutionCard: React.FC<AnnualEvolutionCardProps> = ({
                             gap: '0.35rem',
                             padding: '0.35rem 0.2rem',
                             borderRadius: '8px',
-                            background: isSelected ? 'rgba(255, 255, 255, 0.04)' : 'transparent',
-                            border: isSelected ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid transparent'
+                            background: isSelected ? 'var(--surface-subtle-hover)' : 'transparent',
+                            border: isSelected ? '1px solid var(--accent-primary)' : '1px solid transparent'
                           }}
                           title={`${m.full}/${selectedYear}: ${m.patientsCount} pacientes | ${formatCurrency(m.revenue)}${m.pendingCount > 0 ? ` (${m.pendingCount} pendente(s))` : ''}`}
                         >

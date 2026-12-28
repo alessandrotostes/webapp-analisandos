@@ -77,4 +77,45 @@ test.describe("Dashboard — KPIs, Modais de Detalhe, Evolução Anual e Períod
     await assertNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });
+
+  test("gráfico anual de 12 meses faz scroll horizontal sem cortar o background", async ({
+    page,
+  }) => {
+    const errors = attachPageErrorGuard(page);
+    await openAuthenticatedApp(page, { activeTab: "dashboard" });
+
+    const annualCard = page.locator(".card", {
+      hasText: "Evolução da Clínica ao Longo do Ano",
+    });
+    await annualCard.scrollIntoViewIfNeeded();
+    await expect(annualCard).toBeVisible();
+
+    const metrics = await annualCard.evaluate((card) => {
+      const scrollBox = card.querySelector('div[style*="overflow-x: auto"]') as HTMLElement | null;
+      const grid = scrollBox?.firstElementChild as HTMLElement | null;
+      if (!scrollBox || !grid) return null;
+
+      scrollBox.scrollLeft = scrollBox.scrollWidth;
+      const gridRect = grid.getBoundingClientRect();
+      const lastCol = grid.lastElementChild as HTMLElement | null;
+      const lastColRect = lastCol?.getBoundingClientRect();
+
+      return {
+        scrollBoxClientWidth: scrollBox.clientWidth,
+        scrollBoxScrollWidth: scrollBox.scrollWidth,
+        scrollLeft: scrollBox.scrollLeft,
+        gridClientWidth: grid.clientWidth,
+        gridScrollWidth: grid.scrollWidth,
+        lastColOverflowsGridBg: lastColRect ? lastColRect.right > gridRect.right + 2 : false,
+      };
+    });
+
+    expect(metrics).not.toBeNull();
+    // O box interno com background/border deve cobrir todas as 12 colunas (sem cortar no scroll)
+    expect(metrics!.gridScrollWidth).toBeLessThanOrEqual(metrics!.gridClientWidth + 2);
+    expect(metrics!.lastColOverflowsGridBg).toBe(false);
+
+    await assertNoHorizontalOverflow(page);
+    expect(errors).toEqual([]);
+  });
 });
