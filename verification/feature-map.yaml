@@ -8,21 +8,27 @@ app:
     - "Valores monetários ocultos com 'R$ ••••' quando o modo de privacidade (hideValues) estiver ativo."
     - "Acesso autenticado restrito ao usuário autorizado (Firebase Auth com persistência local)."
     - "Zero erros não tratados no console do navegador durante fluxos E2E."
+    - "Zero overflow horizontal em desktop (1366x860) e mobile (iPhone 13)."
+  smoke_e2e_spec: "tests/smoke.spec.ts"
 
 features:
   dashboard_overview:
     name: "Dashboard (resumo geral e indicadores)"
     route: "tab:dashboard"
     entry_point: "Aba 'Dashboard' na navegação principal"
+    e2e_spec: "tests/dashboard.spec.ts"
     files:
       - "src/components/dashboard/DashboardTab.tsx"
+      - "src/components/dashboard/AnnualEvolutionCard.tsx"
     invariants:
       - "Totais refletem as sessões e reajustes vigentes na data de cada sessão."
+      - "Todos os KPI cards clicáveis abrem modais de detalhamento fecháveis com Escape."
 
   patients_management:
     name: "Analisandos (lista, painel individual e cadastro/edição)"
     route: "tab:patients"
     entry_point: "Aba 'Pacientes/Analisandos' e modal PatientModal"
+    e2e_spec: "tests/patients.spec.ts"
     files:
       - "src/components/patients/PatientsTab.tsx"
       - "src/components/patients/PatientDashboard.tsx"
@@ -31,11 +37,13 @@ features:
     invariants:
       - "Origem efetiva e valor da sessão respeitam a data de corte (INTEGRANDO_SER_CUTOFF_DATE) e o histórico de reajustes."
       - "Renomear analisando propaga o nome para documentos relacionados no Firestore."
+      - "Exclusão de analisando exige confirmação via ConfirmModal."
 
   sessions_management:
     name: "Sessões (registro, edição e integração com Controle de Gastos)"
     route: "tab:sessions"
-    entry_point: "Aba 'Sessões' e modal SessionModal"
+    entry_point: "Botão 'Registrar Sessão' e modal SessionModal"
+    e2e_spec: "tests/sessions-and-transfers.spec.ts"
     files:
       - "src/components/modals/SessionModal.tsx"
       - "src/services/integrationService.ts"
@@ -47,6 +55,7 @@ features:
     name: "Repasses (controle de repasses por período)"
     route: "tab:transfers"
     entry_point: "Aba 'Repasses'"
+    e2e_spec: "tests/sessions-and-transfers.spec.ts"
     files:
       - "src/components/transfers/TransfersTab.tsx"
     invariants:
@@ -56,6 +65,7 @@ features:
     name: "Supervisão (acompanhamento semanal)"
     route: "tab:supervision"
     entry_point: "Aba 'Supervisão'"
+    e2e_spec: "tests/sessions-and-transfers.spec.ts"
     files:
       - "src/components/supervision/SupervisionTab.tsx"
     invariants:

@@ -13,6 +13,7 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:5173",
     headless: !!process.env.CI,
+    launchOptions: process.env.CI ? {} : { slowMo: 100 },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",
@@ -28,6 +29,10 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 860 } },
+    },
+    {
+      name: "iphone",
+      use: { ...devices["iPhone 13"], browserName: "chromium" },
     },
   ],
 });
