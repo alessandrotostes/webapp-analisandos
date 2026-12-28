@@ -21,6 +21,10 @@ features:
       - "src/components/dashboard/DashboardTab.tsx"
       - "src/components/dashboard/AnnualEvolutionCard.tsx"
       - "src/components/dashboard/DashboardModals.tsx"
+      - "src/components/dashboard/WeeklyScheduleCard.tsx"
+      - "src/components/dashboard/WeeklyReceivablesCard.tsx"
+      - "src/components/dashboard/OriginDistributionCard.tsx"
+      - "src/components/dashboard/ReadjustmentsCard.tsx"
     invariants:
       - "Totais refletem as sessões e reajustes vigentes na data de cada sessão."
       - "Todos os KPI cards clicáveis abrem modais de detalhamento fecháveis com Escape."
