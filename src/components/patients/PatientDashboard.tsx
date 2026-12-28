@@ -1,5 +1,6 @@
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import type { Patient, Session, RateReadjustment, PatientSupervision } from '../../types';
 import { Button } from '../ui/Button';
 import { Edit2 } from 'lucide-react';
@@ -86,16 +87,7 @@ export function PatientDashboard({
   const [newSupervisionDate, setNewSupervisionDate] = useState(new Date().toISOString().split('T')[0]);
   const [showSupervisionsModal, setShowSupervisionsModal] = useState(false);
 
-  useEffect(() => {
-    if (!showSupervisionsModal) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowSupervisionsModal(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showSupervisionsModal]);
+  useEscapeKey(showSupervisionsModal, () => setShowSupervisionsModal(false));
   const [editingSessionValueId, setEditingSessionValueId] = useState<string | null>(null);
   const [tempSessionValue, setTempSessionValue] = useState<string>('');
   const [editingSessionDateId, setEditingSessionDateId] = useState<string | null>(null);
@@ -128,12 +120,15 @@ export function PatientDashboard({
   const [fichaFirstSessionDate, setFichaFirstSessionDate] = useState(autoFirstSessionDate);
   const [fichaPackageSize, setFichaPackageSize] = useState<number>(selectedPatient.packageSize || 4);
 
-  useEffect(() => {
+  const fichaSyncKey = `${selectedPatient.id ?? ''}|${selectedPatient.name}|${selectedPatient.packageSize ?? ''}|${autoInitialRate}|${autoFirstSessionDate}`;
+  const [lastFichaSyncKey, setLastFichaSyncKey] = useState(fichaSyncKey);
+  if (fichaSyncKey !== lastFichaSyncKey) {
+    setLastFichaSyncKey(fichaSyncKey);
     setFichaName(selectedPatient.name || '');
     setFichaInitialRate(autoInitialRate || 0);
     setFichaFirstSessionDate(autoFirstSessionDate);
     setFichaPackageSize(selectedPatient.packageSize || 4);
-  }, [selectedPatient.id, selectedPatient.name, selectedPatient.packageSize, autoInitialRate, autoFirstSessionDate]);
+  }
 
   const getTodayStr = () => {
     const today = new Date();

@@ -34,14 +34,6 @@ export interface Patient {
   packageSize?: number; // Tamanho padrão do ciclo de pacote (ex: 4 sessões)
 }
 
-export interface RentLog {
-  id?: string;
-  patientName: string;     // Nome do paciente associado à reserva
-  dateRef: string;         // Referência de data (ex: "21/01", "23/01, 30/01")
-  valuePaid: number;       // Valor pago (R$ 30 por sessão)
-  sessionsCount: number;   // Quantidade de sessões correspondentes
-}
-
 export interface Session {
   id?: string;
   patientName: string;     // Nome do paciente
@@ -62,13 +54,4 @@ export interface Session {
   patientType?: string;    // Tipo de Paciente
   isRentCancelled?: boolean; // Aluguel da sala cancelado/isento para esta sessão
   isRentPaid?: boolean;      // Aluguel da sala pago
-}
-
-export interface PlatformTransaction {
-  id?: string;
-  platform: 'zenklub' | 'integrando_ser';
-  date: string;            // Data da transação (AAAA-MM-DD)
-  patientName: string;     // Nome do paciente
-  value: number;           // Valor pago/recebido
-  type?: 'corporativo' | 'particular'; // Apenas para Zenklub
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import type { Patient } from '../../types';
 import { Button } from '../ui/Button';
 import { getEffectivePatientOrigin } from '../../utils/patientOrigin';
@@ -32,12 +32,6 @@ export function PatientsTab({
 }: PatientsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'particular' | 'social_clinic' | 'integrando_ser' | 'training_student' | 'supervision' | 'presencial'>('all');
-
-  useEffect(() => {
-    if (isFromDecember2026Onwards && categoryFilter === 'integrando_ser') {
-      setCategoryFilter('all');
-    }
-  }, [isFromDecember2026Onwards, categoryFilter]);
 
   const effectiveCategoryFilter =
     isFromDecember2026Onwards && categoryFilter === 'integrando_ser' ? 'all' : categoryFilter;

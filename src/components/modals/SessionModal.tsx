@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import type { Session, Patient } from '../../types';
 import { Button } from '../ui/Button';
 import {
@@ -29,16 +30,7 @@ export function SessionModal({
   onPatientChange,
   isSaving = false
 }: SessionModalProps) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSaving) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSaving, onClose]);
+  useEscapeKey(isOpen && !isSaving, onClose);
 
   if (!isOpen) return null;
 

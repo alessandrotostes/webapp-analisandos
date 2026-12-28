@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   TrendingUp,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Sparkles,
 } from 'lucide-react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { Card } from '../ui/Card';
 import type { Session, Patient } from '../../types';
 import {
@@ -92,28 +93,22 @@ export function DashboardTab({
   const [suggestedValueDrafts, setSuggestedValueDrafts] = useState<Record<string, string>>({});
   const [markingPaidKey, setMarkingPaidKey] = useState<string | null>(null);
 
-  useEffect(() => {
-    const anyModalOpen =
-      showZenklubModal ||
-      showInvestimentosModal ||
-      showReceitaModal ||
-      showPrevistaModal ||
-      showPendenteModal ||
-      showAddReadjustmentModal;
-    if (!anyModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowZenklubModal(false);
-        setShowInvestimentosModal(false);
-        setShowReceitaModal(false);
-        setShowPrevistaModal(false);
-        setShowPendenteModal(false);
-        setShowAddReadjustmentModal(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showZenklubModal, showInvestimentosModal, showReceitaModal, showPrevistaModal, showPendenteModal, showAddReadjustmentModal]);
+  const anyModalOpen =
+    showZenklubModal ||
+    showInvestimentosModal ||
+    showReceitaModal ||
+    showPrevistaModal ||
+    showPendenteModal ||
+    showAddReadjustmentModal;
+
+  useEscapeKey(anyModalOpen, () => {
+    setShowZenklubModal(false);
+    setShowInvestimentosModal(false);
+    setShowReceitaModal(false);
+    setShowPrevistaModal(false);
+    setShowPendenteModal(false);
+    setShowAddReadjustmentModal(false);
+  });
 
   const fmtDateBr = (dStr: string) => {
     if (!dStr) return '—';
