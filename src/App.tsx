@@ -882,6 +882,18 @@ export default function App() {
           <span>{toastMessage}</span>
         </div>
       )}
+
+      <footer
+        style={{
+          textAlign: 'center',
+          fontSize: '0.72rem',
+          color: 'var(--text-muted)',
+          padding: '1.25rem 0 0.75rem',
+          opacity: 0.75,
+        }}
+      >
+        PsiFinance · v{__APP_VERSION__}
+      </footer>
     </div>
   );
 }
