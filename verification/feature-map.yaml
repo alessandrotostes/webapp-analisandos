@@ -20,6 +20,7 @@ features:
     files:
       - "src/components/dashboard/DashboardTab.tsx"
       - "src/components/dashboard/AnnualEvolutionCard.tsx"
+      - "src/components/dashboard/DashboardModals.tsx"
     invariants:
       - "Totais refletem as sessões e reajustes vigentes na data de cada sessão."
       - "Todos os KPI cards clicáveis abrem modais de detalhamento fecháveis com Escape."
