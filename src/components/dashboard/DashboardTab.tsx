@@ -1,4 +1,13 @@
 import { useState, useEffect } from 'react';
+import {
+  TrendingUp,
+  CheckCircle2,
+  AlertCircle,
+  PiggyBank,
+  Building2,
+  ArrowUpRight,
+  Sparkles,
+} from 'lucide-react';
 import { Card } from '../ui/Card';
 import type { Session, Patient } from '../../types';
 import {
@@ -36,6 +45,10 @@ interface DashboardTabProps {
   sessions?: Session[];
   onSelectPatientByName?: (name: string) => void;
   onAckReadjustmentReminder?: (patientId: string) => Promise<void> | void;
+  onAddManualReadjustment?: (patientId: string) => Promise<void> | void;
+  onRemoveManualReadjustment?: (patientId: string) => Promise<void> | void;
+  onUpdateSuggestedReadjustmentValue?: (patientId: string, value: number | undefined) => Promise<void> | void;
+  onMarkSessionsPaid?: (sessionIds: string[], patientName?: string) => Promise<void> | void;
 }
 
 export function DashboardTab({
@@ -63,12 +76,21 @@ export function DashboardTab({
   sessions = [],
   onSelectPatientByName,
   onAckReadjustmentReminder,
+  onAddManualReadjustment,
+  onRemoveManualReadjustment,
+  onUpdateSuggestedReadjustmentValue,
+  onMarkSessionsPaid,
 }: DashboardTabProps) {
   const [showZenklubModal, setShowZenklubModal] = useState(false);
   const [showInvestimentosModal, setShowInvestimentosModal] = useState(false);
   const [showReceitaModal, setShowReceitaModal] = useState(false);
   const [showPrevistaModal, setShowPrevistaModal] = useState(false);
   const [showPendenteModal, setShowPendenteModal] = useState(false);
+  const [showAddReadjustmentModal, setShowAddReadjustmentModal] = useState(false);
+  const [readjustmentSearchTerm, setReadjustmentSearchTerm] = useState('');
+  const [addingReadjustmentId, setAddingReadjustmentId] = useState<string | null>(null);
+  const [suggestedValueDrafts, setSuggestedValueDrafts] = useState<Record<string, string>>({});
+  const [markingPaidKey, setMarkingPaidKey] = useState<string | null>(null);
 
   useEffect(() => {
     const anyModalOpen =
@@ -76,7 +98,8 @@ export function DashboardTab({
       showInvestimentosModal ||
       showReceitaModal ||
       showPrevistaModal ||
-      showPendenteModal;
+      showPendenteModal ||
+      showAddReadjustmentModal;
     if (!anyModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -85,11 +108,116 @@ export function DashboardTab({
         setShowReceitaModal(false);
         setShowPrevistaModal(false);
         setShowPendenteModal(false);
+        setShowAddReadjustmentModal(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showZenklubModal, showInvestimentosModal, showReceitaModal, showPrevistaModal, showPendenteModal]);
+  }, [showZenklubModal, showInvestimentosModal, showReceitaModal, showPrevistaModal, showPendenteModal, showAddReadjustmentModal]);
+
+  const fmtDateBr = (dStr: string) => {
+    if (!dStr) return '—';
+    const parts = dStr.split('-');
+    return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dStr;
+  };
+
+  const todayForReadj = new Date();
+  const oneYearAgoDate = new Date(
+    todayForReadj.getFullYear() - 1,
+    todayForReadj.getMonth(),
+    todayForReadj.getDate()
+  );
+  const oneYearAgoStr = `${oneYearAgoDate.getFullYear()}-${String(
+    oneYearAgoDate.getMonth() + 1
+  ).padStart(2, '0')}-${String(oneYearAgoDate.getDate()).padStart(2, '0')}`;
+
+  const activePatientsReadjustmentInfo = patients
+    .filter((p) => p.status === 'active')
+    .map((p) => {
+      const sortedReadj = [...(p.rateReadjustments || [])]
+        .filter((r) => !!r.date)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const lastReadj = sortedReadj[0] || null;
+
+      let firstSession = p.firstSessionDate || '';
+      if (!firstSession) {
+        const pSessions = (sessions || [])
+          .filter(
+            (s) =>
+              s.patientName === p.name &&
+              s.date &&
+              (!s.isCancelled || s.isCharged)
+          )
+          .sort((a, b) => a.date.localeCompare(b.date));
+        firstSession = pSessions[0]?.date || '';
+      }
+
+      const baseReferenceDate = lastReadj ? lastReadj.date : firstSession;
+      const referenceDate =
+        p.readjustmentReminderAckDate &&
+        (!baseReferenceDate || p.readjustmentReminderAckDate > baseReferenceDate)
+          ? p.readjustmentReminderAckDate
+          : baseReferenceDate;
+      const isOneYearOrMore =
+        !!referenceDate && referenceDate <= oneYearAgoStr;
+      const isManual = !!p.manualReadjustmentReminder;
+
+      return {
+        id: p.id || p.name,
+        patientId: p.id,
+        name: p.name,
+        currentRate: p.defaultRate,
+        lastReadjustmentDate: lastReadj ? lastReadj.date : null,
+        firstSessionDate: firstSession,
+        referenceDate,
+        isOneYearOrMore,
+        isManual,
+        suggestedReadjustmentValue: p.suggestedReadjustmentValue,
+      };
+    });
+
+  const commitSuggestedReadjustmentValue = (patientId: string, savedValue?: number) => {
+    if (!onUpdateSuggestedReadjustmentValue) return;
+    const raw = suggestedValueDrafts[patientId];
+    if (raw === undefined) return;
+
+    const trimmed = raw.trim().replace(',', '.');
+    let parsed: number | undefined;
+    if (trimmed === '') {
+      parsed = undefined;
+    } else {
+      const num = Number(trimmed);
+      if (Number.isNaN(num) || num < 0) {
+        setSuggestedValueDrafts(prev => {
+          const next = { ...prev };
+          delete next[patientId];
+          return next;
+        });
+        return;
+      }
+      parsed = num;
+    }
+
+    setSuggestedValueDrafts(prev => {
+      const next = { ...prev };
+      delete next[patientId];
+      return next;
+    });
+
+    if (parsed !== savedValue) {
+      onUpdateSuggestedReadjustmentValue(patientId, parsed);
+    }
+  };
+
+  const overdueReadjustmentPatients = activePatientsReadjustmentInfo
+    .filter((item) => item.isOneYearOrMore || item.isManual)
+    .sort((a, b) =>
+      (a.referenceDate || '9999-99-99').localeCompare(b.referenceDate || '9999-99-99')
+    );
+
+  const availablePatientsForManualReadjustment = activePatientsReadjustmentInfo
+    .filter((item) => !item.isOneYearOrMore && !item.isManual && !!item.patientId)
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
   const isPatientClickable = (name: string) => patients.some(p => p.name === name);
 
@@ -248,90 +376,140 @@ export function DashboardTab({
 
   return (
     <div>
-      {/* Acumulado do Ano e Resumo Mensal (Tamanho Pequeno) */}
+      {/* Acumulado do Ano e Resumo Mensal em Pílulas Integradas */}
       <div className="dashboard-summary-bar">
-        <div>
-          <span style={{ fontWeight: '600' }}>Acumulado (Jan a {salaryMonth.toLowerCase()}/{selectedYear}):</span>
-          <span style={{ marginLeft: '0.5rem' }}>Bruto: <strong style={{ color: 'var(--text-primary)', fontWeight: 'bold' }}>{formatCurrency(annualBruto)}</strong></span>
-          <span className="divider">
-            Líquido: <strong style={{ color: 'var(--text-primary)', fontWeight: 'bold' }}>{formatCurrency(annualLiquido)}</strong>
+        <div className="dashboard-summary-group">
+          <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.8rem', marginRight: '0.15rem' }}>
+            Acumulado (Jan–{salaryMonth.slice(0, 3).toLowerCase()}/{selectedYear})
+          </span>
+          <span className="summary-pill">
+            <span>Bruto</span>
+            <strong>{formatCurrency(annualBruto)}</strong>
+          </span>
+          <span className="summary-pill">
+            <span>Líquido</span>
+            <strong>{formatCurrency(annualLiquido)}</strong>
           </span>
         </div>
-        <div>
-          <span>
-            Pago: <strong style={{ color: 'var(--text-primary)', fontWeight: 'bold' }}>{formatCurrency(salarioLiquidoRecebido)}</strong>
+        <div className="dashboard-summary-group">
+          <span className="summary-pill summary-pill-success">
+            <span>Pago</span>
+            <strong>{formatCurrency(salarioLiquidoRecebido)}</strong>
           </span>
-          <span className="divider">
-            Despesas/Repasses: <strong style={{ color: 'var(--text-primary)', fontWeight: 'bold' }}>{formatCurrency(salaryTotalRepasses)}</strong>
+          <span className="summary-pill">
+            <span>Despesas/Repasses</span>
+            <strong>{formatCurrency(salaryTotalRepasses)}</strong>
           </span>
         </div>
       </div>
 
       <section className="dashboard-grid">
-        <div onClick={() => setShowPrevistaModal(true)} style={{ cursor: 'pointer' }} title="Clique para ver detalhamento de receita prevista">
-          <Card title="Receita Prevista (Filtro)">
-            <div className="card-value">{formatCurrency(totalPrevistaCalculated)}</div>
-            <p className="card-subtitle">
-              Valor total previsto de atendimentos <br />
-              <span style={{ fontSize: '0.7rem', color: 'var(--accent-primary)', fontWeight: 'bold' }}>🔍 Clique para ver detalhamento</span>
-            </p>
-          </Card>
+        <div
+          className="kpi-card clickable"
+          style={{ borderTopColor: 'var(--accent-primary)' }}
+          onClick={() => setShowPrevistaModal(true)}
+          title="Ver detalhamento de receita prevista"
+        >
+          <div className="kpi-card-header">
+            <span className="kpi-card-title">
+              <TrendingUp size={15} style={{ color: 'var(--accent-primary)' }} />
+              Receita Prevista
+            </span>
+            <ArrowUpRight size={15} className="kpi-card-arrow" />
+          </div>
+          <div className="kpi-card-value">{formatCurrency(totalPrevistaCalculated)}</div>
+          <p className="kpi-card-subtitle">Total previsto de atendimentos no filtro</p>
         </div>
-        <div onClick={() => setShowReceitaModal(true)} style={{ cursor: 'pointer' }} title="Clique para ver quem pagou">
-          <Card title="Receita Efetivada (Filtro)">
-            <div className="card-value" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-              {formatCurrency(totalMetrics.recebido)}
-            </div>
-            <p className="card-subtitle">
-              Pagamentos confirmados <br />
-              <span style={{ fontSize: '0.7rem', color: 'var(--accent-success)', fontWeight: 'bold' }}>🔍 Clique para ver pagamentos</span>
-            </p>
-          </Card>
+
+        <div
+          className="kpi-card clickable"
+          style={{ borderTopColor: 'var(--accent-success)' }}
+          onClick={() => setShowReceitaModal(true)}
+          title="Ver pagamentos confirmados"
+        >
+          <div className="kpi-card-header">
+            <span className="kpi-card-title">
+              <CheckCircle2 size={15} style={{ color: 'var(--accent-success)' }} />
+              Receita Efetivada
+            </span>
+            <ArrowUpRight size={15} className="kpi-card-arrow" />
+          </div>
+          <div className="kpi-card-value" style={{ color: 'var(--accent-success)' }}>
+            {formatCurrency(totalMetrics.recebido)}
+          </div>
+          <p className="kpi-card-subtitle">Pagamentos confirmados no período</p>
         </div>
-        <div onClick={() => setShowPendenteModal(true)} style={{ cursor: 'pointer' }} title="Clique para ver quem deve">
-          <Card title="Saldo Devedor / Pendente">
-            <div className="card-value" style={{ background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-              {formatCurrency(totalMetrics.pendente)}
-            </div>
-            <p className="card-subtitle">
-              Faturas em aberto <br />
-              <span style={{ fontSize: '0.7rem', color: 'var(--accent-danger)', fontWeight: 'bold' }}>🔍 Clique para ver devedores</span>
-            </p>
-          </Card>
+
+        <div
+          className="kpi-card clickable"
+          style={{ borderTopColor: 'var(--accent-danger)' }}
+          onClick={() => setShowPendenteModal(true)}
+          title="Ver faturas em aberto"
+        >
+          <div className="kpi-card-header">
+            <span className="kpi-card-title">
+              <AlertCircle size={15} style={{ color: 'var(--accent-danger)' }} />
+              Saldo Devedor
+            </span>
+            <ArrowUpRight size={15} className="kpi-card-arrow" />
+          </div>
+          <div className="kpi-card-value" style={{ color: 'var(--accent-danger)' }}>
+            {formatCurrency(totalMetrics.pendente)}
+          </div>
+          <p className="kpi-card-subtitle">Faturas pendentes no período</p>
         </div>
+
         {isFromOctoberOnwards ? (
-          <div onClick={() => setShowInvestimentosModal(true)} style={{ cursor: 'pointer' }} title="Clique para ver detalhamento de investimentos">
-            <Card title="Investimentos">
-              <div className="card-value" style={{ background: 'linear-gradient(135deg, #a855f7 0%, #7c3aed 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-                {formatCurrency(weeklyInvestment)}
-              </div>
-              <p className="card-subtitle">
-                20% recebido na semana <br />
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'inline-block', marginTop: '0.15rem' }}>
-                  Acumulado no mês: <strong style={{ color: 'var(--accent-primary)' }}>{formatCurrency(monthlyAccumulatedInvestment)}</strong>
-                </span>
-              </p>
-            </Card>
+          <div
+            className="kpi-card clickable"
+            style={{ borderTopColor: '#7c65b8' }}
+            onClick={() => setShowInvestimentosModal(true)}
+            title="Ver detalhamento de investimentos"
+          >
+            <div className="kpi-card-header">
+              <span className="kpi-card-title">
+                <PiggyBank size={15} style={{ color: '#7c65b8' }} />
+                Investimentos
+              </span>
+              <ArrowUpRight size={15} className="kpi-card-arrow" />
+            </div>
+            <div className="kpi-card-value">{formatCurrency(weeklyInvestment)}</div>
+            <p className="kpi-card-subtitle">
+              20% na semana · Mês:{' '}
+              <strong style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                {formatCurrency(monthlyAccumulatedInvestment)}
+              </strong>
+            </p>
           </div>
         ) : (
-          <div onClick={() => setShowZenklubModal(true)} style={{ cursor: 'pointer' }} title="Clique para ver detalhamento de sessões">
-            <Card title="Faturamento Zenklub (Ciclo)">
-              <div className="card-value" style={{ background: 'linear-gradient(135deg, #a855f7 0%, #7c3aed 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-                {formatCurrency(zenklubTotalFaturado)}
-              </div>
-              <p className="card-subtitle">
-                Ciclo: {zenklubCyclePeriodLabel} <br />
-                <span style={{ fontSize: '0.7rem', color: 'var(--accent-primary)', fontWeight: 'bold' }}>🔍 Clique para ver sessões</span>
-              </p>
-            </Card>
+          <div
+            className="kpi-card clickable"
+            style={{ borderTopColor: '#7c65b8' }}
+            onClick={() => setShowZenklubModal(true)}
+            title="Ver detalhamento de sessões Zenklub"
+          >
+            <div className="kpi-card-header">
+              <span className="kpi-card-title">
+                <Sparkles size={15} style={{ color: '#7c65b8' }} />
+                Zenklub (Ciclo)
+              </span>
+              <ArrowUpRight size={15} className="kpi-card-arrow" />
+            </div>
+            <div className="kpi-card-value">{formatCurrency(zenklubTotalFaturado)}</div>
+            <p className="kpi-card-subtitle">Ciclo: {zenklubCyclePeriodLabel}</p>
           </div>
         )}
-        <Card title="Custo de Consultório">
-          <div className="card-value" style={{ background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-            {formatCurrency(rentTotalPaid)}
+
+        <div className="kpi-card" style={{ borderTopColor: 'var(--accent-warning)' }}>
+          <div className="kpi-card-header">
+            <span className="kpi-card-title">
+              <Building2 size={15} style={{ color: 'var(--accent-warning)' }} />
+              Custo de Consultório
+            </span>
           </div>
-          <p className="card-subtitle">Custo de sublocação no mês vigente</p>
-        </Card>
+          <div className="kpi-card-value">{formatCurrency(rentTotalPaid)}</div>
+          <p className="kpi-card-subtitle">Sublocação no mês vigente</p>
+        </div>
       </section>
 
       <div className="dashboard-bottom-grid">
@@ -619,9 +797,40 @@ export function DashboardTab({
                               )}
                             </span>
                           </div>
-                          <strong style={{ fontSize: '0.85rem', color: 'var(--accent-success)' }}>
-                            {formatCurrency(s.value)}
-                          </strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <strong style={{ fontSize: '0.85rem', color: 'var(--accent-success)' }}>
+                              {formatCurrency(s.value)}
+                            </strong>
+                            {onMarkSessionsPaid && s.id && s.patientName !== 'Zenklub' && (
+                              <button
+                                type="button"
+                                disabled={markingPaidKey === s.id}
+                                onClick={async () => {
+                                  setMarkingPaidKey(s.id!);
+                                  try {
+                                    await onMarkSessionsPaid([s.id!], s.patientName);
+                                  } finally {
+                                    setMarkingPaidKey(null);
+                                  }
+                                }}
+                                title="Marcar sessão como paga"
+                                style={{
+                                  background: 'rgba(16, 185, 129, 0.14)',
+                                  border: '1px solid rgba(16, 185, 129, 0.4)',
+                                  color: 'var(--accent-success)',
+                                  borderRadius: '5px',
+                                  padding: '0.12rem 0.48rem',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  cursor: markingPaidKey === s.id ? 'wait' : 'pointer',
+                                  opacity: markingPaidKey === s.id ? 0.6 : 1,
+                                  fontFamily: 'inherit',
+                                }}
+                              >
+                                {markingPaidKey === s.id ? '...' : 'Pago'}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -654,9 +863,40 @@ export function DashboardTab({
                               )}
                             </span>
                           </div>
-                          <strong style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                            {formatCurrency(s.value)}
-                          </strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <strong style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                              {formatCurrency(s.value)}
+                            </strong>
+                            {onMarkSessionsPaid && s.id && s.patientName !== 'Zenklub' && (
+                              <button
+                                type="button"
+                                disabled={markingPaidKey === s.id}
+                                onClick={async () => {
+                                  setMarkingPaidKey(s.id!);
+                                  try {
+                                    await onMarkSessionsPaid([s.id!], s.patientName);
+                                  } finally {
+                                    setMarkingPaidKey(null);
+                                  }
+                                }}
+                                title="Marcar sessão como paga"
+                                style={{
+                                  background: 'rgba(16, 185, 129, 0.14)',
+                                  border: '1px solid rgba(16, 185, 129, 0.4)',
+                                  color: 'var(--accent-success)',
+                                  borderRadius: '5px',
+                                  padding: '0.12rem 0.48rem',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  cursor: markingPaidKey === s.id ? 'wait' : 'pointer',
+                                  opacity: markingPaidKey === s.id ? 0.6 : 1,
+                                  fontFamily: 'inherit',
+                                }}
+                              >
+                                {markingPaidKey === s.id ? '...' : 'Pago'}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -739,212 +979,298 @@ export function DashboardTab({
             gap: '0.75rem',
           }}
         >
-          {(() => {
-            const today = new Date();
-            const oneYearAgo = new Date(
-              today.getFullYear() - 1,
-              today.getMonth(),
-              today.getDate()
-            );
-            const oneYearAgoStr = `${oneYearAgo.getFullYear()}-${String(
-              oneYearAgo.getMonth() + 1
-            ).padStart(2, '0')}-${String(oneYearAgo.getDate()).padStart(2, '0')}`;
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderBottom: '1px solid var(--border-color)',
+              paddingBottom: '0.5rem',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+            }}
+          >
+            <h3
+              style={{
+                fontSize: '0.95rem',
+                fontWeight: 700,
+                color: 'var(--text-secondary)',
+                margin: 0,
+              }}
+            >
+              Pacientes Ativos Há 1 Ano ou Mais Sem Reajuste
+            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {onAddManualReadjustment && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReadjustmentSearchTerm('');
+                    setShowAddReadjustmentModal(true);
+                  }}
+                  title="Buscar e adicionar manualmente um paciente à lista de reajuste"
+                  style={{
+                    background: 'rgba(56, 189, 248, 0.14)',
+                    border: '1px solid rgba(56, 189, 248, 0.4)',
+                    color: 'var(--accent-primary)',
+                    borderRadius: '999px',
+                    padding: '0.18rem 0.65rem',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.3rem',
+                    transition: 'var(--transition-smooth)',
+                  }}
+                >
+                  + Adicionar paciente
+                </button>
+              )}
+              <span
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  padding: '0.15rem 0.5rem',
+                  borderRadius: '999px',
+                  background:
+                    overdueReadjustmentPatients.length > 0
+                      ? 'rgba(245, 158, 11, 0.15)'
+                      : 'rgba(16, 185, 129, 0.15)',
+                  color:
+                    overdueReadjustmentPatients.length > 0
+                      ? 'var(--accent-warning)'
+                      : 'var(--accent-success)',
+                  border: `1px solid ${
+                    overdueReadjustmentPatients.length > 0
+                      ? 'var(--accent-warning)'
+                      : 'var(--accent-success)'
+                  }`,
+                }}
+              >
+                {overdueReadjustmentPatients.length}{' '}
+                {overdueReadjustmentPatients.length === 1
+                  ? 'paciente'
+                  : 'pacientes'}
+              </span>
+            </div>
+          </div>
 
-            const fmtDateBr = (dStr: string) => {
-              if (!dStr) return '—';
-              const parts = dStr.split('-');
-              return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dStr;
-            };
-
-            const overdueReadjustmentPatients = patients
-              .filter((p) => p.status === 'active')
-              .map((p) => {
-                const sortedReadj = [...(p.rateReadjustments || [])]
-                  .filter((r) => !!r.date)
-                  .sort((a, b) => b.date.localeCompare(a.date));
-                const lastReadj = sortedReadj[0] || null;
-
-                let firstSession = p.firstSessionDate || '';
-                if (!firstSession) {
-                  const pSessions = (sessions || [])
-                    .filter(
-                      (s) =>
-                        s.patientName === p.name &&
-                        s.date &&
-                        (!s.isCancelled || s.isCharged)
-                    )
-                    .sort((a, b) => a.date.localeCompare(b.date));
-                  firstSession = pSessions[0]?.date || '';
-                }
-
-                const baseReferenceDate = lastReadj ? lastReadj.date : firstSession;
-                const referenceDate =
-                  p.readjustmentReminderAckDate &&
-                  (!baseReferenceDate || p.readjustmentReminderAckDate > baseReferenceDate)
-                    ? p.readjustmentReminderAckDate
-                    : baseReferenceDate;
-                const isOneYearOrMore =
-                  !!referenceDate && referenceDate <= oneYearAgoStr;
-
-                return {
-                  id: p.id || p.name,
-                  patientId: p.id,
-                  name: p.name,
-                  currentRate: p.defaultRate,
-                  lastReadjustmentDate: lastReadj ? lastReadj.date : null,
-                  firstSessionDate: firstSession,
-                  referenceDate,
-                  isOneYearOrMore,
-                };
-              })
-              .filter((item) => item.isOneYearOrMore)
-              .sort((a, b) => a.referenceDate.localeCompare(b.referenceDate));
-
-            return (
-              <>
+          {overdueReadjustmentPatients.length === 0 ? (
+            <p
+              style={{
+                color: 'var(--text-muted)',
+                fontStyle: 'italic',
+                fontSize: '0.82rem',
+                margin: 0,
+              }}
+            >
+              Nenhum paciente ativo completou 1 ano ou mais sem reajuste até hoje.
+            </p>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns:
+                  'repeat(auto-fill, minmax(min(320px, 100%), 1fr))',
+                gap: '0.6rem',
+                maxHeight: '210px',
+                overflowY: 'auto',
+                paddingRight: '0.25rem',
+              }}
+            >
+              {overdueReadjustmentPatients.map((item) => (
                 <div
+                  key={item.id}
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    borderBottom: '1px solid var(--border-color)',
-                    paddingBottom: '0.5rem',
-                    flexWrap: 'wrap',
+                    background: 'var(--bg-main)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '8px',
+                    padding: '0.5rem 0.75rem',
                     gap: '0.5rem',
                   }}
                 >
-                  <h3
-                    style={{
-                      fontSize: '0.95rem',
-                      fontWeight: 700,
-                      color: 'var(--text-secondary)',
-                      margin: 0,
-                    }}
-                  >
-                    Pacientes Ativos Há 1 Ano ou Mais Sem Reajuste
-                  </h3>
-                  <span
-                    style={{
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      padding: '0.15rem 0.5rem',
-                      borderRadius: '999px',
-                      background:
-                        overdueReadjustmentPatients.length > 0
-                          ? 'rgba(245, 158, 11, 0.15)'
-                          : 'rgba(16, 185, 129, 0.15)',
-                      color:
-                        overdueReadjustmentPatients.length > 0
-                          ? 'var(--accent-warning)'
-                          : 'var(--accent-success)',
-                      border: `1px solid ${
-                        overdueReadjustmentPatients.length > 0
-                          ? 'var(--accent-warning)'
-                          : 'var(--accent-success)'
-                      }`,
-                    }}
-                  >
-                    {overdueReadjustmentPatients.length}{' '}
-                    {overdueReadjustmentPatients.length === 1
-                      ? 'paciente'
-                      : 'pacientes'}
-                  </span>
-                </div>
-
-                {overdueReadjustmentPatients.length === 0 ? (
-                  <p
-                    style={{
-                      color: 'var(--text-muted)',
-                      fontStyle: 'italic',
-                      fontSize: '0.82rem',
-                      margin: 0,
-                    }}
-                  >
-                    Nenhum paciente ativo completou 1 ano ou mais sem reajuste até hoje.
-                  </p>
-                ) : (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns:
-                        'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
-                      gap: '0.6rem',
-                      maxHeight: '165px',
-                      overflowY: 'auto',
-                      paddingRight: '0.25rem',
-                    }}
-                  >
-                    {overdueReadjustmentPatients.map((item) => (
-                      <div
-                        key={item.id}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      {renderPatientLink(item.name, { fontSize: '0.85rem' })}
+                      {item.isManual && !item.isOneYearOrMore && (
+                        <span
+                          style={{
+                            background: 'rgba(56, 189, 248, 0.14)',
+                            border: '1px solid rgba(56, 189, 248, 0.35)',
+                            color: 'var(--accent-primary)',
+                            borderRadius: '5px',
+                            padding: '0.08rem 0.4rem',
+                            fontSize: '0.64rem',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          Manual
+                        </span>
+                      )}
+                      {onAckReadjustmentReminder && item.patientId && (
+                        <button
+                          type="button"
+                          onClick={() => onAckReadjustmentReminder(item.patientId!)}
+                          title="Retirar da lista e lembrar novamente daqui a 1 ano"
+                          style={{
+                            background: 'rgba(16, 185, 129, 0.14)',
+                            border: '1px solid rgba(16, 185, 129, 0.4)',
+                            color: 'var(--accent-success)',
+                            borderRadius: '5px',
+                            padding: '0.1rem 0.45rem',
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textTransform: 'uppercase',
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          OK
+                        </button>
+                      )}
+                      {item.isManual && !item.isOneYearOrMore && onRemoveManualReadjustment && item.patientId && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveManualReadjustment(item.patientId!)}
+                          title="Remover da lista manual sem reiniciar a contagem de 1 ano"
+                          style={{
+                            background: 'rgba(239, 68, 68, 0.12)',
+                            border: '1px solid rgba(239, 68, 68, 0.35)',
+                            color: 'var(--accent-danger)',
+                            borderRadius: '5px',
+                            padding: '0.1rem 0.45rem',
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textTransform: 'uppercase',
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      {item.lastReadjustmentDate
+                        ? `Último reajuste: ${fmtDateBr(item.lastReadjustmentDate)}`
+                        : item.firstSessionDate || item.referenceDate
+                          ? `Sem reajuste (1ª sessão: ${fmtDateBr(item.firstSessionDate || item.referenceDate)})`
+                          : 'Sem reajuste registrado'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
+                    {onUpdateSuggestedReadjustmentValue && item.patientId && (
+                      <div style={{ textAlign: 'right' }}>
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            color: 'var(--accent-primary)',
+                            display: 'block',
+                            marginBottom: '0.1rem',
+                          }}
+                        >
+                          Sugestão
+                        </span>
+                        {hideValues ? (
+                          <strong style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>R$ ••••</strong>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.2rem',
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border-color)',
+                              borderRadius: '6px',
+                              padding: '0.12rem 0.35rem',
+                            }}
+                          >
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>R$</span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="—"
+                              title="Valor sugerido para reajuste (apenas rascunho no dashboard)"
+                              value={
+                                suggestedValueDrafts[item.patientId] !== undefined
+                                  ? suggestedValueDrafts[item.patientId]
+                                  : item.suggestedReadjustmentValue !== undefined
+                                    ? String(item.suggestedReadjustmentValue).replace('.', ',')
+                                    : ''
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (/^[0-9]*[.,]?[0-9]{0,2}$/.test(val)) {
+                                  setSuggestedValueDrafts(prev => ({
+                                    ...prev,
+                                    [item.patientId!]: val,
+                                  }));
+                                }
+                              }}
+                              onBlur={() =>
+                                commitSuggestedReadjustmentValue(
+                                  item.patientId!,
+                                  item.suggestedReadjustmentValue
+                                )
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.currentTarget.blur();
+                                } else if (e.key === 'Escape') {
+                                  setSuggestedValueDrafts(prev => {
+                                    const next = { ...prev };
+                                    delete next[item.patientId!];
+                                    return next;
+                                  });
+                                  e.currentTarget.blur();
+                                }
+                              }}
+                              style={{
+                                width: '56px',
+                                background: 'transparent',
+                                border: 'none',
+                                outline: 'none',
+                                color: 'var(--accent-primary)',
+                                fontSize: '0.82rem',
+                                fontWeight: 700,
+                                textAlign: 'right',
+                                fontFamily: 'inherit',
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div style={{ textAlign: 'right' }}>
+                      <span
                         style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: 'var(--bg-main)',
-                          border: '1px solid var(--border-color)',
-                          borderRadius: '8px',
-                          padding: '0.5rem 0.75rem',
-                          gap: '0.5rem',
+                          fontSize: '0.68rem',
+                          color: 'var(--text-muted)',
+                          display: 'block',
                         }}
                       >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                            {renderPatientLink(item.name, { fontSize: '0.85rem' })}
-                            {onAckReadjustmentReminder && item.patientId && (
-                              <button
-                                type="button"
-                                onClick={() => onAckReadjustmentReminder(item.patientId!)}
-                                title="Retirar da lista e lembrar novamente daqui a 1 ano"
-                                style={{
-                                  background: 'rgba(16, 185, 129, 0.14)',
-                                  border: '1px solid rgba(16, 185, 129, 0.4)',
-                                  color: 'var(--accent-success)',
-                                  borderRadius: '5px',
-                                  padding: '0.1rem 0.45rem',
-                                  fontSize: '0.68rem',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  textTransform: 'uppercase',
-                                  fontFamily: 'inherit',
-                                }}
-                              >
-                                OK
-                              </button>
-                            )}
-                          </div>
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            {item.lastReadjustmentDate
-                              ? `Último reajuste: ${fmtDateBr(item.lastReadjustmentDate)}`
-                              : `Sem reajuste (1ª sessão: ${fmtDateBr(item.firstSessionDate || item.referenceDate)})`}
-                          </span>
-                        </div>
-                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <span
-                            style={{
-                              fontSize: '0.68rem',
-                              color: 'var(--text-muted)',
-                              display: 'block',
-                            }}
-                          >
-                            Sessão
-                          </span>
-                          <strong
-                            style={{
-                              fontSize: '0.85rem',
-                              color: 'var(--text-primary)',
-                            }}
-                          >
-                            {formatCurrency(item.currentRate)}
-                          </strong>
-                        </div>
-                      </div>
-                    ))}
+                        Sessão
+                      </span>
+                      <strong
+                        style={{
+                          fontSize: '0.85rem',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {formatCurrency(item.currentRate)}
+                      </strong>
+                    </div>
                   </div>
-                )}
-              </>
-            );
-          })()}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1536,12 +1862,15 @@ export function DashboardTab({
                 return s.date && s.date.startsWith(prefix) && (!s.isCancelled || s.isCharged);
               });
 
-              const pendingMap = new Map<string, { pendingValue: number; dates: string[] }>();
+              const pendingMap = new Map<string, { pendingValue: number; dates: string[]; sessionIds: string[] }>();
               nonZenklubMonthSessions.filter(s => s.isPaid !== true && !s.isPackage).forEach(s => {
-                const current = pendingMap.get(s.patientName) || { pendingValue: 0, dates: [] };
+                const current = pendingMap.get(s.patientName) || { pendingValue: 0, dates: [], sessionIds: [] };
                 current.pendingValue += getSessionValue(s);
                 if (s.date) {
                   current.dates.push(s.date);
+                }
+                if (s.id) {
+                  current.sessionIds.push(s.id);
                 }
                 pendingMap.set(s.patientName, current);
               });
@@ -1552,6 +1881,7 @@ export function DashboardTab({
                   return {
                     patientName,
                     dates: sortedDates,
+                    sessionIds: data.sessionIds,
                     oldestDate: sortedDates[0] || '9999-99-99',
                     pendingValue: data.pendingValue
                   };
@@ -1577,10 +1907,13 @@ export function DashboardTab({
                         <th style={{ padding: '0.75rem' }}>Analisando</th>
                         <th style={{ padding: '0.75rem' }}>Referência</th>
                         <th style={{ padding: '0.75rem', textAlign: 'right' }}>Valor Devido</th>
+                        {onMarkSessionsPaid && <th style={{ padding: '0.75rem', textAlign: 'right' }}>Ação</th>}
                       </tr>
                     </thead>
                     <tbody>
-                      {pendingItems.map((item, idx) => (
+                      {pendingItems.map((item, idx) => {
+                        const rowKey = `modal-${item.patientName}`;
+                        return (
                         <tr key={item.patientName || idx} style={{ borderBottom: idx < pendingItems.length - 1 ? '1px solid var(--border-color)' : 'none' }}>
                           <td style={{ padding: '0.75rem', color: 'var(--text-primary)', fontWeight: '600' }}>
                             {renderPatientLink(item.patientName)}
@@ -1599,8 +1932,47 @@ export function DashboardTab({
                             })}
                           </td>
                           <td style={{ padding: '0.75rem', textAlign: 'right', color: 'var(--accent-danger)', fontWeight: 'bold' }}>{formatCurrency(item.pendingValue)}</td>
+                          {onMarkSessionsPaid && (
+                            <td style={{ padding: '0.75rem', textAlign: 'right' }}>
+                              {item.sessionIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={markingPaidKey === rowKey}
+                                  onClick={async () => {
+                                    setMarkingPaidKey(rowKey);
+                                    try {
+                                      await onMarkSessionsPaid(item.sessionIds, item.patientName);
+                                    } finally {
+                                      setMarkingPaidKey(null);
+                                    }
+                                  }}
+                                  title={
+                                    item.sessionIds.length > 1
+                                      ? `Marcar as ${item.sessionIds.length} sessões pendentes como pagas`
+                                      : 'Marcar sessão como paga'
+                                  }
+                                  style={{
+                                    background: 'rgba(16, 185, 129, 0.14)',
+                                    border: '1px solid rgba(16, 185, 129, 0.4)',
+                                    color: 'var(--accent-success)',
+                                    borderRadius: '5px',
+                                    padding: '0.18rem 0.55rem',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    cursor: markingPaidKey === rowKey ? 'wait' : 'pointer',
+                                    opacity: markingPaidKey === rowKey ? 0.6 : 1,
+                                    fontFamily: 'inherit',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {markingPaidKey === rowKey ? '...' : 'Pago'}
+                                </button>
+                              )}
+                            </td>
+                          )}
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1696,6 +2068,164 @@ export function DashboardTab({
               <button 
                 className="btn btn-secondary" 
                 onClick={() => setShowPrevistaModal(false)}
+                style={{ padding: '0.5rem 1rem', borderRadius: '6px', cursor: 'pointer', border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)' }}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showAddReadjustmentModal && (
+        <div className="modal-overlay" onClick={() => setShowAddReadjustmentModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '560px', width: '92%' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: '700', margin: 0 }}>
+                Adicionar Paciente ao Reajuste
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddReadjustmentModal(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '1.5rem', cursor: 'pointer' }}
+              >
+                &times;
+              </button>
+            </div>
+
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.85rem' }}>
+              Busque um paciente ativo pelo nome para incluí-lo na seção de reajuste, mesmo que ainda não tenha completado 1 ano sem reajuste.
+            </p>
+
+            <input
+              type="text"
+              autoFocus
+              value={readjustmentSearchTerm}
+              onChange={(e) => setReadjustmentSearchTerm(e.target.value)}
+              placeholder="Buscar paciente pelo nome..."
+              style={{
+                width: '100%',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-main)',
+                color: 'var(--text-primary)',
+                fontSize: '0.9rem',
+                fontFamily: 'inherit',
+                marginBottom: '0.85rem',
+                outline: 'none',
+              }}
+            />
+
+            {(() => {
+              const normalizeText = (text: string) =>
+                text
+                  .normalize('NFD')
+                  .replace(/[\u0300-\u036f]/g, '')
+                  .toLowerCase();
+
+              const queryNorm = normalizeText(readjustmentSearchTerm.trim());
+              const filteredCandidates = availablePatientsForManualReadjustment.filter((item) =>
+                !queryNorm ? true : normalizeText(item.name).includes(queryNorm)
+              );
+
+              if (availablePatientsForManualReadjustment.length === 0) {
+                return (
+                  <p style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.85rem', padding: '1rem 0', textAlign: 'center' }}>
+                    Todos os pacientes ativos já estão na lista de reajuste.
+                  </p>
+                );
+              }
+
+              if (filteredCandidates.length === 0) {
+                return (
+                  <p style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.85rem', padding: '1rem 0', textAlign: 'center' }}>
+                    Nenhum paciente encontrado para "{readjustmentSearchTerm}".
+                  </p>
+                );
+              }
+
+              return (
+                <div
+                  style={{
+                    maxHeight: '320px',
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5rem',
+                    paddingRight: '0.2rem',
+                  }}
+                >
+                  {filteredCandidates.map((item) => {
+                    const isSaving = addingReadjustmentId === item.patientId;
+                    return (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '0.75rem',
+                          background: 'var(--bg-main)',
+                          border: '1px solid var(--border-color)',
+                          borderRadius: '8px',
+                          padding: '0.6rem 0.8rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem', minWidth: 0 }}>
+                          <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                            {item.name}
+                          </strong>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                            {item.lastReadjustmentDate
+                              ? `Último reajuste: ${fmtDateBr(item.lastReadjustmentDate)}`
+                              : item.firstSessionDate
+                                ? `Sem reajuste (1ª sessão: ${fmtDateBr(item.firstSessionDate)})`
+                                : 'Sem reajuste registrado'}
+                            {' · '}
+                            Sessão: {formatCurrency(item.currentRate)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={async () => {
+                            if (!item.patientId || !onAddManualReadjustment) return;
+                            setAddingReadjustmentId(item.patientId);
+                            try {
+                              await onAddManualReadjustment(item.patientId);
+                            } finally {
+                              setAddingReadjustmentId(null);
+                            }
+                          }}
+                          style={{
+                            flexShrink: 0,
+                            background: 'rgba(56, 189, 248, 0.16)',
+                            border: '1px solid rgba(56, 189, 248, 0.45)',
+                            color: 'var(--accent-primary)',
+                            borderRadius: '6px',
+                            padding: '0.35rem 0.75rem',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: isSaving ? 'wait' : 'pointer',
+                            opacity: isSaving ? 0.65 : 1,
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          {isSaving ? 'Adicionando...' : 'Adicionar'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowAddReadjustmentModal(false)}
                 style={{ padding: '0.5rem 1rem', borderRadius: '6px', cursor: 'pointer', border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)' }}
               >
                 Fechar

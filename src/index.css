@@ -31,7 +31,85 @@
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
   --shadow-glow: 0 0 15px rgba(56, 189, 248, 0.15);
 
-  --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-smooth: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  --surface-subtle: rgba(255, 255, 255, 0.03);
+  --surface-subtle-hover: rgba(255, 255, 255, 0.06);
+}
+
+/* ===================================================
+   TEMA CLARO — CONSULTÓRIO / PAPEL QUENTE
+   =================================================== */
+[data-theme="light"] {
+  --bg-main: #f5f4ef;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #faf9f5;
+  --border-color: #e4e1d8;
+  --border-glow: #2f6f62;
+
+  --text-primary: #1e242b;
+  --text-secondary: #525d6b;
+  --text-muted: #7c8796;
+
+  --accent-primary: #2f6f62;
+  --accent-primary-gradient: linear-gradient(135deg, #295d53 0%, #3a7d6f 100%);
+  --accent-success: #15803d;
+  --accent-danger: #c2413a;
+  --accent-warning: #b45309;
+
+  --shadow-sm: 0 1px 2px rgba(24, 30, 38, 0.04);
+  --shadow-md: 0 2px 8px rgba(24, 30, 38, 0.05), 0 1px 2px rgba(24, 30, 38, 0.03);
+  --shadow-lg: 0 10px 24px rgba(24, 30, 38, 0.08);
+  --shadow-glow: 0 8px 20px rgba(47, 111, 98, 0.12);
+
+  --surface-subtle: #f8f7f3;
+  --surface-subtle-hover: #efede6;
+}
+
+[data-theme="light"] .header-banner {
+  background: linear-gradient(135deg, #25554c 0%, #367367 100%);
+  color: #ffffff;
+}
+
+[data-theme="light"] .header-subtitle {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="light"] .btn-secondary {
+  background: #f5f4ef;
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+[data-theme="light"] .btn-secondary:hover {
+  background: #eceae2;
+  border-color: var(--border-glow);
+}
+
+[data-theme="light"] .tab-btn:hover,
+[data-theme="light"] .sub-tab-btn:hover {
+  background: #f2f0e8;
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .custom-table th {
+  background: #f8f7f3;
+}
+
+[data-theme="light"] .custom-table tr:hover {
+  background: #faf9f5;
+}
+
+[data-theme="light"] .modal-overlay {
+  background: rgba(20, 26, 33, 0.45);
+}
+
+[data-theme="light"] .modal-content {
+  box-shadow: 0 24px 48px -12px rgba(24, 30, 38, 0.18);
+}
+
+[data-theme="light"] .filter-select,
+[data-theme="light"] select.filter-select {
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525d6b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
 }
 
 * {
@@ -181,7 +259,7 @@ body {
 }
 
 .card:hover {
-  transform: translateY(-4px);
+  transform: translateY(-2px);
   border-color: var(--border-glow);
   box-shadow: var(--shadow-glow);
 }
@@ -193,24 +271,96 @@ body {
 }
 
 .card-title {
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 600;
   color: var(--text-secondary);
 }
 
 .card-value {
-  font-size: 2.25rem;
+  font-size: 2.05rem;
   font-weight: 800;
-  letter-spacing: -0.05em;
-  background: var(--accent-primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
 }
 
 .card-subtitle {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--text-muted);
-  margin-top: 0.25rem;
+  margin-top: 0.35rem;
+  line-height: 1.4;
+}
+
+/* KPI Cards do Dashboard (limpos, com detalhe no topo e tabular-nums) */
+.kpi-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-top-width: 3px;
+  border-radius: 16px;
+  padding: 1.25rem 1.35rem;
+  box-shadow: var(--shadow-md);
+  transition: var(--transition-smooth);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 100%;
+  position: relative;
+}
+
+.kpi-card.clickable {
+  cursor: pointer;
+}
+
+.kpi-card.clickable:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-glow);
+  box-shadow: var(--shadow-glow);
+}
+
+.kpi-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.kpi-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.kpi-card-arrow {
+  color: var(--text-muted);
+  opacity: 0.65;
+  transition: var(--transition-smooth);
+  flex-shrink: 0;
+}
+
+.kpi-card.clickable:hover .kpi-card-arrow {
+  opacity: 1;
+  color: var(--accent-primary);
+  transform: translate(2px, -2px);
+}
+
+.kpi-card-value {
+  font-size: 1.85rem;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  color: var(--text-primary);
+}
+
+.kpi-card-subtitle {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.4;
 }
 
 /* Buttons */
@@ -950,26 +1100,43 @@ textarea.filter-input {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1.5rem;
-  margin-bottom: 1.25rem;
+  gap: 0.85rem;
+  margin-bottom: 1.35rem;
   background: var(--bg-surface);
-  padding: 0.6rem 1rem;
+  padding: 0.75rem 1.1rem;
   border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
   font-size: 0.8rem;
   color: var(--text-secondary);
   flex-wrap: wrap;
-  border-radius: 10px;
+  border-radius: 14px;
 }
 
-.dashboard-summary-bar > div {
+.dashboard-summary-group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.55rem;
 }
 
-.dashboard-summary-bar span.divider {
-  border-left: 1px solid var(--border-color);
-  padding-left: 1rem;
-  margin-left: 1rem;
+.summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 0.28rem 0.72rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.summary-pill strong {
+  color: var(--text-primary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-pill.summary-pill-success strong {
+  color: var(--accent-success);
 }

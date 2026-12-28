@@ -23,8 +23,11 @@ export interface Patient {
   notes?: string;
   rateReadjustments?: RateReadjustment[];
   readjustmentReminderAckDate?: string; // Data (AAAA-MM-DD) em que o lembrete de reajuste foi dispensado (recomeça contagem de 1 ano)
+  manualReadjustmentReminder?: boolean; // Paciente adicionado manualmente ao card de reajuste no dashboard
+  suggestedReadjustmentValue?: number; // Valor de sugestão/rascunho para reajuste (exibido apenas no card do dashboard)
   supervisions?: PatientSupervision[];
   lastSuggestedSupervisionMonth?: string; // Mês (AAAA-MM) em que foi sugerido na aba Supervisão
+  skippedSupervisionMonth?: string; // Mês (AAAA-MM) em que o paciente foi pulado manualmente na sugestão de supervisão
   lastSessionDate?: string;
   initialRate?: number;
   firstSessionDate?: string;

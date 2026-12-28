@@ -15,7 +15,7 @@ import {
 } from './services/firebase/firestoreService';
 import { Button } from './components/ui/Button';
 import type { Session, Patient, RateReadjustment, PatientSupervision } from './types';
-import { LayoutDashboard, Users, Landmark, ClipboardCheck, Plus, Eye, EyeOff, LogOut } from 'lucide-react';
+import { LayoutDashboard, Users, Landmark, ClipboardCheck, Plus, Eye, EyeOff, LogOut, Sun, Moon } from 'lucide-react';
 import {
   GoogleAuthProvider,
   signInWithPopup,
@@ -59,9 +59,19 @@ export default function App() {
     return localStorage.getItem('hide_values') === 'true';
   });
 
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('app_theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
   useEffect(() => {
     localStorage.setItem('hide_values', String(hideValues));
   }, [hideValues]);
+
+  useEffect(() => {
+    localStorage.setItem('app_theme', theme);
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   const formatCurrency = (val: number) => {
     if (hideValues) {
@@ -709,9 +719,18 @@ export default function App() {
               ? selectedPatientForDashboard.initialRate
               : selectedPatientForDashboard.defaultRate);
 
+      const addedNewReadjustment =
+        readjustments.length > (selectedPatientForDashboard.rateReadjustments?.length || 0);
+
       const updates: Partial<Patient> = {
         rateReadjustments: readjustments,
-        defaultRate: nextDefaultRate
+        defaultRate: nextDefaultRate,
+        ...(addedNewReadjustment && selectedPatientForDashboard.manualReadjustmentReminder
+          ? { manualReadjustmentReminder: false }
+          : {}),
+        ...(addedNewReadjustment && selectedPatientForDashboard.suggestedReadjustmentValue !== undefined
+          ? { suggestedReadjustmentValue: undefined }
+          : {})
       };
 
       await updatePatient(selectedPatientForDashboard.id, updates);
@@ -781,6 +800,24 @@ export default function App() {
     ).catch(() => {});
   }, [patients]);
 
+  const handleSkipSupervisionForMonth = async (patientId: string, monthKey: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    try {
+      await updatePatient(patientId, { skippedSupervisionMonth: monthKey });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, skippedSupervisionMonth: monthKey } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, skippedSupervisionMonth: monthKey } : prev
+      );
+      showToast(`${targetPatient.name} pulado(a) na sugestão deste mês.`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao pular sugestão de supervisão: " + err.message);
+    }
+  };
+
   const handleAckReadjustmentReminder = async (patientId: string) => {
     const targetPatient = patients.find(p => p.id === patientId);
     if (!targetPatient) return;
@@ -789,16 +826,98 @@ export default function App() {
     const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
     try {
-      await updatePatient(patientId, { readjustmentReminderAckDate: todayIso });
+      await updatePatient(patientId, {
+        readjustmentReminderAckDate: todayIso,
+        manualReadjustmentReminder: false,
+        suggestedReadjustmentValue: undefined,
+      });
       setPatients(prev =>
-        prev.map(p => (p.id === patientId ? { ...p, readjustmentReminderAckDate: todayIso } : p))
+        prev.map(p =>
+          p.id === patientId
+            ? {
+                ...p,
+                readjustmentReminderAckDate: todayIso,
+                manualReadjustmentReminder: false,
+                suggestedReadjustmentValue: undefined,
+              }
+            : p
+        )
       );
       setSelectedPatientForDashboard(prev =>
-        prev && prev.id === patientId ? { ...prev, readjustmentReminderAckDate: todayIso } : prev
+        prev && prev.id === patientId
+          ? {
+              ...prev,
+              readjustmentReminderAckDate: todayIso,
+              manualReadjustmentReminder: false,
+              suggestedReadjustmentValue: undefined,
+            }
+          : prev
       );
       showToast(`Lembrete de reajuste de ${targetPatient.name} reiniciado para 1 ano.`);
     } catch (err: any) {
       setErrorMsg("Erro ao atualizar lembrete de reajuste: " + err.message);
+    }
+  };
+
+  const handleAddManualReadjustment = async (patientId: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    try {
+      await updatePatient(patientId, { manualReadjustmentReminder: true });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, manualReadjustmentReminder: true } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, manualReadjustmentReminder: true } : prev
+      );
+      showToast(`${targetPatient.name} adicionado(a) à lista de reajuste.`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao adicionar paciente ao reajuste: " + err.message);
+    }
+  };
+
+  const handleRemoveManualReadjustment = async (patientId: string) => {
+    const targetPatient = patients.find(p => p.id === patientId);
+    if (!targetPatient) return;
+
+    try {
+      await updatePatient(patientId, {
+        manualReadjustmentReminder: false,
+        suggestedReadjustmentValue: undefined,
+      });
+      setPatients(prev =>
+        prev.map(p =>
+          p.id === patientId
+            ? { ...p, manualReadjustmentReminder: false, suggestedReadjustmentValue: undefined }
+            : p
+        )
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId
+          ? { ...prev, manualReadjustmentReminder: false, suggestedReadjustmentValue: undefined }
+          : prev
+      );
+      showToast(`${targetPatient.name} removido(a) da lista de reajuste.`);
+    } catch (err: any) {
+      setErrorMsg("Erro ao remover paciente do reajuste: " + err.message);
+    }
+  };
+
+  const handleUpdateSuggestedReadjustmentValue = async (
+    patientId: string,
+    value: number | undefined
+  ) => {
+    try {
+      await updatePatient(patientId, { suggestedReadjustmentValue: value });
+      setPatients(prev =>
+        prev.map(p => (p.id === patientId ? { ...p, suggestedReadjustmentValue: value } : p))
+      );
+      setSelectedPatientForDashboard(prev =>
+        prev && prev.id === patientId ? { ...prev, suggestedReadjustmentValue: value } : prev
+      );
+    } catch (err: any) {
+      setErrorMsg("Erro ao salvar sugestão de valor de reajuste: " + err.message);
     }
   };
 
@@ -1145,23 +1264,8 @@ export default function App() {
           // Sessão comum não paga → Paga
           updates = { isPaid: true, isPackage: false };
         }
-      } else if (session.isPaid && !session.isPackage) {
-        // Pago → Pacote
-        const patientSessions = patientDashboardSessions
-          .filter(s => (!s.isCancelled || s.isCharged) && s.date && s.date <= session.date)
-          .sort((a, b) => a.date.localeCompare(b.date));
-        const prevPackageCount = patientSessions.filter(s => s.isPackage && s.id !== session.id).length;
-        const total = session.packageTotalSessions || selectedPatientForDashboard?.packageSize || 4;
-        const index = session.packageSessionIndex || ((prevPackageCount % total) + 1);
-
-        updates = {
-          isPaid: false,
-          isPackage: true,
-          packageTotalSessions: total,
-          packageSessionIndex: index
-        };
       } else {
-        // Pacote (pago) → Não Pago (preservando contadores do pacote caso tenha sido configurado)
+        // Pago ou Pacote (pago) → volta direto para Não Pago com 1 clique
         updates = {
           isPaid: false,
           isPackage: false
@@ -1179,6 +1283,54 @@ export default function App() {
       loadUpcomingSessionsData();
     } catch (err: any) {
       setErrorMsg("Erro ao alterar status de pagamento da sessão: " + err.message);
+    }
+  };
+
+  const handleMarkSessionsPaidFromDashboard = async (sessionIds: string[], patientName?: string) => {
+    const validIds = sessionIds.filter(Boolean);
+    if (validIds.length === 0) return;
+
+    try {
+      const updatesById = new Map<string, Partial<Session>>();
+
+      validIds.forEach((id) => {
+        const session = allSessions.find(s => s.id === id);
+        if (session?.packageTotalSessions && session.packageTotalSessions > 0) {
+          updatesById.set(id, {
+            isPaid: false,
+            isPackage: true,
+            packageTotalSessions: session.packageTotalSessions,
+            packageSessionIndex: session.packageSessionIndex || 1,
+          });
+        } else {
+          updatesById.set(id, { isPaid: true, isPackage: false });
+        }
+      });
+
+      await Promise.all(
+        validIds.map((id) => updateSession(id, updatesById.get(id)!))
+      );
+
+      setAllSessions(prev =>
+        prev.map(s => (s.id && updatesById.has(s.id) ? { ...s, ...updatesById.get(s.id)! } : s))
+      );
+      setPatientDashboardSessions(prev =>
+        prev.map(s => (s.id && updatesById.has(s.id) ? { ...s, ...updatesById.get(s.id)! } : s))
+      );
+
+      loadUpcomingSessionsData();
+
+      if (validIds.length === 1) {
+        showToast(patientName ? `Pagamento de ${patientName} confirmado!` : 'Pagamento confirmado!');
+      } else {
+        showToast(
+          patientName
+            ? `${validIds.length} pagamentos de ${patientName} confirmados!`
+            : `${validIds.length} pagamentos confirmados!`
+        );
+      }
+    } catch (err: any) {
+      setErrorMsg("Erro ao marcar pagamento da sessão: " + err.message);
     }
   };
 
@@ -1935,7 +2087,7 @@ export default function App() {
         <div className="card" style={{ width: '100%', maxWidth: '440px', padding: '2.5rem', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '1.5rem', boxShadow: 'var(--shadow-glow)', border: '1px solid rgba(56, 189, 248, 0.2)' }}>
           <div>
             <span style={{ fontSize: '3rem', display: 'block', marginBottom: '1rem' }}>🔒</span>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: '800', margin: 0, background: 'var(--accent-primary-gradient)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Sistema de Gestão</h1>
+            <h1 style={{ fontSize: '1.75rem', fontWeight: '800', margin: 0, background: 'var(--accent-primary-gradient)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Sistema de Gestão - Clínica de Psicanálise</h1>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>Acesso Restrito</p>
           </div>
 
@@ -1969,7 +2121,7 @@ export default function App() {
       <header className="header-banner">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
-            <h1 className="header-title">Sistema de Gestão</h1>
+            <h1 className="header-title">Sistema de Gestão - Clínica de Psicanálise</h1>
             <p className="header-subtitle">Controle Clínico e Financeiro</p>
           </div>
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -2011,6 +2163,29 @@ export default function App() {
               <Button variant="success" onClick={() => handleOpenSessionModal()} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                 <Plus size={16} /> Registrar Sessão
               </Button>
+              <button
+                type="button"
+                onClick={() => setTheme(prev => (prev === 'light' ? 'dark' : 'light'))}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.12)',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  color: 'white',
+                  padding: '0.4rem 0.75rem',
+                  borderRadius: '20px',
+                  fontSize: '0.75rem',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  transition: 'var(--transition-smooth)',
+                  fontFamily: 'inherit'
+                }}
+                title={theme === 'light' ? 'Alternar para tema escuro' : 'Alternar para tema claro'}
+              >
+                {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+                <span>{theme === 'light' ? 'Escuro' : 'Claro'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setHideValues(prev => !prev)}
@@ -2141,6 +2316,10 @@ export default function App() {
                   selectedYear={selectedYear}
                   sessions={allSessions}
                   onAckReadjustmentReminder={handleAckReadjustmentReminder}
+                  onAddManualReadjustment={handleAddManualReadjustment}
+                  onRemoveManualReadjustment={handleRemoveManualReadjustment}
+                  onUpdateSuggestedReadjustmentValue={handleUpdateSuggestedReadjustmentValue}
+                  onMarkSessionsPaid={handleMarkSessionsPaidFromDashboard}
                   onSelectPatientByName={(name) => {
                     const pat = patients.find(p => p.name === name);
                     if (pat) {
@@ -2260,6 +2439,7 @@ export default function App() {
                   selectedMonth={selectedMonth}
                   onAddSupervisionForPatient={handleAddSupervisionForPatient}
                   onMarkSupervisionSuggested={handleMarkSupervisionSuggested}
+                  onSkipSupervisionForMonth={handleSkipSupervisionForMonth}
                   onSelectPatientByName={(name) => {
                     const pat = patients.find(p => p.name === name);
                     if (pat) {

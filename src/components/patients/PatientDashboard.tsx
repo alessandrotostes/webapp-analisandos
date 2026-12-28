@@ -821,7 +821,7 @@ export function PatientDashboard({
                         gap: '0.25rem',
                         transition: 'var(--transition-smooth)'
                       }}
-                      title="Clique para alternar: Não Pago → Pago → Pacote"
+                      title="Clique para alternar entre Pago e Não Pago"
                     >
                       {s.isPackage ? (
                         pkgInfo ? (
@@ -1195,7 +1195,7 @@ export function PatientDashboard({
                                   gap: '0.25rem',
                                   transition: 'var(--transition-smooth)'
                                 }}
-                                title="Clique para alternar: Não Pago → Pago → Pacote"
+                                title="Clique para alternar entre Pago e Não Pago"
                               >
                                 {s.isPackage ? (
                                   pkgInfo ? (
