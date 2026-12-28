@@ -37,6 +37,10 @@ features:
     files:
       - "src/components/patients/PatientsTab.tsx"
       - "src/components/patients/PatientDashboard.tsx"
+      - "src/components/patients/PatientSessionsList.tsx"
+      - "src/components/patients/PatientPendingSessionsCard.tsx"
+      - "src/components/patients/PatientReadjustmentsCard.tsx"
+      - "src/components/patients/PatientSupervisionCard.tsx"
       - "src/components/modals/PatientModal.tsx"
       - "src/utils/patientOrigin.ts"
     invariants:
